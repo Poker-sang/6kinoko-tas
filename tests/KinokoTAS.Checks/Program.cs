@@ -1517,6 +1517,7 @@ internal static class Program
             "capture and restart reject a replaced playback and accept the restored source");
 
         File.WriteAllText(Path.Combine(session.SessionDirectory, "initial", "marisaA.dat"), "changed");
+        var previousState = session.ReadState();
         try
         {
             await session.RestartAsync();
@@ -1524,7 +1525,8 @@ internal static class Program
         }
         catch (InvalidDataException)
         {
-            Check(!session.IsRunning, "restart checks the actual initial copy before launching a process");
+            Check(!session.IsRunning && previousState is not null && session.ReadState() == previousState,
+                "rejected restart retains the last run and checks the initial copy before launch");
         }
 
         Check(File.ReadAllText(Path.Combine(initial, "marisaA.dat")) == "original", "initial save untouched");

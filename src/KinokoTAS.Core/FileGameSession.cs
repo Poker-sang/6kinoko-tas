@@ -36,9 +36,15 @@ public sealed class FileGameSession : IGameSession
 
     public double PlaybackSpeed { get; private set; } = 1;
 
-    private bool Supports(string feature) => File.Exists(Path.Combine(_bridge, "capabilities.txt")) && File
-        .ReadAllText(Path.Combine(_bridge, "capabilities.txt"))
-        .Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries).Contains(feature);
+    private bool Supports(string feature)
+    {
+        if (_bridge.Length is 0)
+            return false;
+
+        var path = Path.Combine(_bridge, "capabilities.txt");
+        return File.Exists(path) && ReadText(path)
+            .Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries).Contains(feature);
+    }
 
     public event Action<SessionState>? Progress;
 
@@ -52,7 +58,7 @@ public sealed class FileGameSession : IGameSession
 
     private readonly SemaphoreSlim _commands = new(1, 1);
     private Process? _process;
-    private string _run = "", _bridge = "";
+    private string _bridge = "";
     private long _sequence, _inputSequence, _lastCompleted;
     private readonly Queue<long> _recordingToggleRequests = [];
 
@@ -293,20 +299,18 @@ public sealed class FileGameSession : IGameSession
             throw new IOException("游戏程序发生变化，请重新创建会话。");
 
         VerifyPlaybackSource();
-        _run = Path.Combine(_root,
+        var run = Path.Combine(_root,
             "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N")[..6]);
-        _bridge = Path.Combine(_run, "bridge");
-        Directory.CreateDirectory(_bridge);
-        var saves = Path.Combine(_run, "saves");
+        var bridge = Path.Combine(run, "bridge");
+        Directory.CreateDirectory(bridge);
+        var saves = Path.Combine(run, "saves");
         Directory.CreateDirectory(saves);
         foreach (var f in Directory.GetFiles(Path.Combine(_root, "initial")))
             File.Copy(f, Path.Combine(saves, Path.GetFileName(f)));
 
         VerifyInitialFiles(InitialFiles(saves));
-        BranchPath = Path.Combine(_run, "branch.krec");
-        _sequence = 0;
-        IsLive = PlaybackSource is null;
-        _editPlan?.WriteEditPlan(Path.Combine(_bridge, "edit.bin"));
+        var branch = Path.Combine(run, "branch.krec");
+        _editPlan?.WriteEditPlan(Path.Combine(bridge, "edit.bin"));
         var start = new ProcessStartInfo(_executable)
         {
             UseShellExecute = false,
@@ -315,8 +319,8 @@ public sealed class FileGameSession : IGameSession
         foreach (var arg in new[]
                  {
                      "--save-dir", saves, PlaybackSource is null ? "--record" : "--replay",
-                     PlaybackSource ?? BranchPath, "--replay-status", Path.Combine(_run, "replay-status.txt"),
-                     "--replay-identity", _identity, "--tas-dir", _bridge, "--tas-output", BranchPath
+                     PlaybackSource ?? branch, "--replay-status", Path.Combine(run, "replay-status.txt"),
+                     "--replay-identity", _identity, "--tas-dir", bridge, "--tas-output", branch
                  })
             start.ArgumentList.Add(arg);
 
@@ -333,11 +337,15 @@ public sealed class FileGameSession : IGameSession
 
         // The engine cannot protect the editor's original package from an inherited log path.
         if (start.Environment.ContainsKey("KINOKO_REPLAY_DETAILS"))
-            start.Environment["KINOKO_REPLAY_DETAILS"] = Path.Combine(_run, "replay-details.log");
+            start.Environment["KINOKO_REPLAY_DETAILS"] = Path.Combine(run, "replay-details.log");
 
         start.Environment["KINOKO_TRACE"] = "0";
         ct.ThrowIfCancellationRequested();
         _process = Process.Start(start) ?? throw new IOException("游戏进程启动失败。");
+        _bridge = bridge;
+        BranchPath = branch;
+        _sequence = 0;
+        IsLive = PlaybackSource is null;
         try
         {
             await WaitAsync(s => s.Completed >= 1 && s.Phase.EndsWith("paused"), TimeSpan.FromSeconds(30), ct);
@@ -390,6 +398,9 @@ public sealed class FileGameSession : IGameSession
 
     public SessionState? ReadState()
     {
+        if (_bridge.Length is 0)
+            return null;
+
         if (File.Exists(Path.Combine(_bridge, "error.txt")))
             throw new InvalidDataException(ReadText(Path.Combine(_bridge, "error.txt")));
 
@@ -418,6 +429,9 @@ public sealed class FileGameSession : IGameSession
 
     public PreviewFrame? ReadPreview(long displayed = -1)
     {
+        if (_bridge.Length is 0)
+            return null;
+
         try
         {
             return ReadShared<PreviewFrame?>(Path.Combine(_bridge, "image.rgba"), stream =>
