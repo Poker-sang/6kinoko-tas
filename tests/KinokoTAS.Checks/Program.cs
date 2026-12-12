@@ -982,8 +982,8 @@ internal static class Program
             var saveFailureSession = new FileGameSession(fakeExe, Path.Combine(output, "save-failure-session"),
                 replayPath, Path.Combine(output, "initial"), new string('a', 64));
             WaitForUi(saveFailureWindow.AttachGameSessionAsync(saveFailureSession));
-            var failFlag = Path.Combine(saveFailureSession.SessionDirectory, "initial", "fail-verification.dat");
-            File.WriteAllText(failFlag, "fixture");
+            var failFlag = Path.Combine(Path.GetDirectoryName(fakeExe)!, "fault.txt");
+            File.WriteAllText(failFlag, "fail-verification");
             saveFailureWindow.DeleteFrameRange(179, 179);
             saveFailureWindow.Project!.SetRange(1, 1, 4, false);
             var retainedDraft = saveFailureWindow.Project;
@@ -995,7 +995,7 @@ internal static class Program
             {
                 WaitForUi(saveFailureWindow.SaveRecordingToAsync(protectedSave));
             }
-            catch (InvalidDataException)
+            catch (InvalidDataException ex) when (ex.Message.Contains("Injected checkpoint divergence"))
             {
                 saveRejected = true;
             }
@@ -1128,7 +1128,9 @@ internal static class Program
             total = length;
         }
 
-        if (!File.Exists(Path.Combine(Arg("--save-dir"), "no-edits.dat")))
+        var faultPath = Path.Combine(AppContext.BaseDirectory, "fault.txt");
+        var fault = File.Exists(faultPath) ? File.ReadAllText(faultPath) : null;
+        if (fault != "no-edits")
             File.WriteAllText(Path.Combine(bridge, "capabilities.txt"),
                 "KTAS1 edits-v1 edits-v2 pacing-v1 pacing-075-v1 snapshot-v1 focus-v1" +
                 (File.Exists(Path.Combine(Arg("--save-dir"), "legacy-pacing.dat")) ? "" : " seek-fast-v1"));
@@ -1219,10 +1221,9 @@ internal static class Program
                 count++;
             }
 
-            if (plan is null && source?.Checkpoint(0) > 0 && count >= 2 &&
-                File.Exists(Path.Combine(Arg("--save-dir"), "fail-verification.dat")))
+            if (plan is null && source?.Checkpoint(0) > 0 && count >= 2 && fault == "fail-verification")
             {
-                File.WriteAllText(Path.Combine(bridge, "error.txt"), "Injected checkpoint divergence");
+                AtomicFile.Write(Path.Combine(bridge, "error.txt"), s => s.Write("Injected checkpoint divergence"u8));
                 return 3;
             }
 
@@ -1491,6 +1492,17 @@ internal static class Program
         Check(!session.IsRunning && (await session.CaptureRecordingAsync()).Held(3, 5) == 1,
             "capture and restart reject a replaced playback and accept the restored source");
 
+        File.WriteAllText(Path.Combine(session.SessionDirectory, "initial", "marisaA.dat"), "changed");
+        try
+        {
+            await session.RestartAsync();
+            throw new Exception("restart accepted a changed initial save");
+        }
+        catch (InvalidDataException)
+        {
+            Check(!session.IsRunning, "restart checks the actual initial copy before launching a process");
+        }
+
         Check(File.ReadAllText(Path.Combine(initial, "marisaA.dat")) == "original", "initial save untouched");
         await using var editSession = new FileGameSession(exe, Path.Combine(output, "edit-session"), replay, initial,
             new string('a', 64));
@@ -1580,19 +1592,20 @@ internal static class Program
             }
         }
 
-        File.WriteAllText(Path.Combine(editSession.SessionDirectory, "initial", "fail-verification.dat"), "fixture");
+        var fault = Path.Combine(fake, "fault.txt");
+        File.WriteAllText(fault, "fail-verification");
         try
         {
             await editSession.ResimulateAsync(edited);
             throw new Exception("Verification failure ignored");
         }
-        catch (InvalidDataException)
+        catch (InvalidDataException ex) when (ex.Message.Contains("Injected checkpoint divergence"))
         {
         }
 
         Check(editSession.IsRunning && edited.EditCount == 6,
             "failed verification cannot replace original or clear edits");
-        File.WriteAllText(Path.Combine(editSession.SessionDirectory, "initial", "no-edits.dat"), "fixture");
+        File.WriteAllText(fault, "no-edits");
         try
         {
             await editSession.ResimulateAsync(edited);
@@ -1602,6 +1615,7 @@ internal static class Program
         {
         }
 
+        File.Delete(fault);
         Check(editSession.IsRunning, "unsupported engine fails explicitly and preserves original session");
         return exe;
     }

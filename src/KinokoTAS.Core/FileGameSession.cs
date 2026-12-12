@@ -30,6 +30,7 @@ public sealed record SessionMetadata(
 public sealed class FileGameSession : IGameSession
 {
     private readonly string _executable, _root, _identity;
+    private readonly InitialFile[] _initialFiles;
     private string? _playbackHash;
     private int _playbackFrames;
     private TasProject? _editPlan;
@@ -74,8 +75,8 @@ public sealed class FileGameSession : IGameSession
         }
     }
 
-    public FileGameSession ReopenBranch() => new(_executable, _root + "-return-" + Guid.NewGuid().ToString("N")[..8],
-        BranchPath, Path.Combine(_root, "initial"), _identity, ExternalWindow);
+    public FileGameSession ReopenBranch() =>
+        CreatePlaybackSession(BranchPath, _root + "-return-" + Guid.NewGuid().ToString("N")[..8], 1);
 
     public bool IsLive { get; private set; }
 
@@ -148,16 +149,35 @@ public sealed class FileGameSession : IGameSession
             AtomicFile.Write(source, s => s.Write(replay.Bytes.Span));
         }
 
-        var files = Directory.GetFiles(Path.Combine(_root, "initial")).Order()
-            .Select(p => new InitialFile(Path.GetFileName(p), HashFile(p))).ToArray();
+        _initialFiles = InitialFiles(Path.Combine(_root, "initial"));
         File.WriteAllText(Path.Combine(_root, "session.json"),
-            JsonSerializer.Serialize(new SessionMetadata(1, _identity, EngineHash, replayPath ?? "", files),
+            JsonSerializer.Serialize(new SessionMetadata(1, _identity, EngineHash, replayPath ?? "", _initialFiles),
                 RecordingJsonContext.Default.SessionMetadata));
     }
 
-    public FileGameSession CreatePlaybackSession(string replayPath) => new(_executable,
-        Path.Combine(Path.GetDirectoryName(_root)!, "session-" + Guid.NewGuid().ToString("N")), replayPath,
-        Path.Combine(_root, "initial"), _identity, ExternalWindow) { PlaybackSpeed = PlaybackSpeed };
+    private static InitialFile[] InitialFiles(string directory) =>
+        Directory.GetFiles(directory).Order(StringComparer.Ordinal)
+            .Select(p => new InitialFile(Path.GetFileName(p), HashFile(p))).ToArray();
+
+    private void VerifyInitialFiles(InitialFile[] files)
+    {
+        if (!_initialFiles.SequenceEqual(files))
+            throw new InvalidDataException("会话初始存档或配置已更改。");
+    }
+
+    public FileGameSession CreatePlaybackSession(string replayPath) => CreatePlaybackSession(replayPath,
+        Path.Combine(Path.GetDirectoryName(_root)!, "session-" + Guid.NewGuid().ToString("N")), PlaybackSpeed);
+
+    private FileGameSession CreatePlaybackSession(string replayPath, string directory, double speed)
+    {
+        var session = new FileGameSession(_executable, directory, replayPath, Path.Combine(_root, "initial"),
+            _identity, ExternalWindow) { PlaybackSpeed = speed };
+        if (session.EngineHash != EngineHash)
+            throw new IOException("游戏程序发生变化，请重新创建会话。");
+
+        VerifyInitialFiles(session._initialFiles);
+        return session;
+    }
 
     public Task<FileGameSession> ResimulateAsync(TasProject project,
         IProgress<SimulationProgress>? progress = null, CancellationToken ct = default) =>
@@ -257,6 +277,7 @@ public sealed class FileGameSession : IGameSession
         foreach (var f in Directory.GetFiles(Path.Combine(_root, "initial")))
             File.Copy(f, Path.Combine(saves, Path.GetFileName(f)));
 
+        VerifyInitialFiles(InitialFiles(saves));
         BranchPath = Path.Combine(_run, "branch.krec");
         _sequence = 0;
         IsLive = PlaybackSource is null;
