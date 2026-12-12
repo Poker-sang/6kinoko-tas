@@ -773,6 +773,15 @@ internal static class Program
                   window.FindControl<TextBlock>("GameStatus")!.Text == "synthetic recording error",
                 "live engine failure keeps the unsaved warning and reports the error without breaking refresh");
             File.Move(engineError, engineError + ".retained");
+            var staleState = Path.Combine(Path.GetDirectoryName(engineError)!, "state.txt");
+            var savedState = File.ReadAllText(staleState);
+            WaitForUi(fresh.StepAsync(new bool[Replay.ActionCount], CancellationToken.None));
+            WaitForUi(fresh.StopAsync());
+            File.WriteAllText(staleState, savedState);
+            Check(window.HasUnsavedChanges, "finished branch can contain more frames than the last progress report");
+            WaitForUi(window.SaveRecordingAsync());
+            Check(!window.HasUnsavedChanges && Replay.Load(window.RecordingSavePath!).Count == 2,
+                "saving after exit uses the finished branch even with stale progress");
             WaitForUi(window.StopGameSessionAsync());
             window.Hide();
             window = CreateWindow();

@@ -33,6 +33,9 @@ public partial class MainWindow
             return;
 
         var replay = Replay.Load(path);
+        if (Timeline.LiveMasks is not null && _savedLive?.Hash != replay.Sha256)
+            _documentUnsaved = true;
+
         var project = Project is not null && Project.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span)
             ? Project
             : new TasProject(replay, "当前录制.krec");
@@ -56,7 +59,7 @@ public partial class MainWindow
 
         if (_game.IsLive)
         {
-            if (_savedLiveBranch != _game.BranchPath || _savedLiveFrames != state.Completed)
+            if (_savedLive?.Path != _game.BranchPath || _savedLive.Frames != state.Completed)
                 _documentUnsaved = true;
 
             _liveTimeline.Read(_game.BranchPath, state.Completed);

@@ -105,7 +105,7 @@ public sealed class FileGameSession : IGameSession
     private void SetPlaybackSource(string path, Replay replay)
     {
         PlaybackSource = path;
-        _playbackHash = Convert.ToHexStringLower(SHA256.HashData(replay.Bytes.Span));
+        _playbackHash = replay.Sha256;
         PlaybackFrames = replay.Count;
     }
 
@@ -114,9 +114,7 @@ public sealed class FileGameSession : IGameSession
         if (PlaybackSource is null)
             return;
 
-        var hash = loaded is null
-            ? HashFile(PlaybackSource)
-            : Convert.ToHexStringLower(SHA256.HashData(loaded.Bytes.Span));
+        var hash = loaded?.Sha256 ?? HashFile(PlaybackSource);
         if (hash != _playbackHash)
             throw new InvalidDataException("会话回放文件已更改，请重新打开录制。");
     }

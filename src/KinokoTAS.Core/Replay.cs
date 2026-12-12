@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace KinokoTAS.Core;
@@ -25,12 +26,15 @@ public sealed class Replay
     ];
 
     private readonly byte[] _bytes;
+    private string? _sha256;
 
     public int Count { get; }
 
     public string Identity { get; }
 
     public ReadOnlyMemory<byte> Bytes => _bytes;
+
+    public string Sha256 => _sha256 ??= Convert.ToHexStringLower(SHA256.HashData(_bytes));
 
     private Replay(byte[] data, int count, string identity)
     {

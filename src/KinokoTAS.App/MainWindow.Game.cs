@@ -223,7 +223,7 @@ public partial class MainWindow
             _lastSaved = null;
             OpenSavedButton.IsEnabled = false;
             SavedPathLabel.Text = "保存位置：尚未保存";
-            _savedLiveBranch = null;
+            _savedLive = null;
             _bookmarks.Clear();
             StartLiveTimeline(session);
         }

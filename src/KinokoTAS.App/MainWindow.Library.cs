@@ -86,7 +86,7 @@ public partial class MainWindow
     }
 
     private string BookmarkCache(Replay replay) => Path.Combine(Path.GetDirectoryName(_settings.Path)!, "bookmarks",
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(replay.Bytes.Span)) + ".json");
+        replay.Sha256.ToUpperInvariant() + ".json");
 
     private (TasProject Project, string Cache, FrameBookmark[] Bookmarks) LoadDocument(string path)
     {

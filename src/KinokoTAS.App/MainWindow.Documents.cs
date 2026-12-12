@@ -276,8 +276,7 @@ public partial class MainWindow
         RecordingSavePath = output;
         _documentUnsaved = false;
         _saveRevision++;
-        _savedLiveBranch = _game?.BranchPath;
-        _savedLiveFrames = replay.Count;
+        _savedLive = _game?.IsLive == true ? new(_game.BranchPath, replay) : null;
         Refresh();
         StatusLabel.Text = "已保存 .krec：录制、初始存档及重点。";
     }
