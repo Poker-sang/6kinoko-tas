@@ -230,6 +230,18 @@ internal static class Program
                     "oversized bookmark metadata cannot replace a readable package");
             }
 
+            var duplicate = package with { Initial = new() { ["Slot.dat"] = [1], ["slot.dat"] = [2] } };
+            using var duplicateOutput = new MemoryStream();
+            try
+            {
+                duplicate.WriteTo(duplicateOutput);
+                throw new Exception("case-insensitive duplicate was written to a recording");
+            }
+            catch (InvalidDataException)
+            {
+                Check(duplicateOutput.Length == 0, "duplicate initial names are rejected before writing the package");
+            }
+
             var badPack = Path.Combine(output, "invalid.krec");
             File.Copy(packed, badPack);
             using (var zip = System.IO.Compression.ZipFile.Open(badPack, System.IO.Compression.ZipArchiveMode.Update))
