@@ -228,7 +228,7 @@ public partial class MainWindow
                     if (_game is null)
                         return;
 
-                    if (_game.ReadState()?.Phase.EndsWith("paused") == true)
+                    if (_game.ReadState()?.Paused == true)
                     {
                         RequireAppliedLayout();
                         await _game.ResumeAsync(_selectedSpeed, CancellationToken.None);

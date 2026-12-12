@@ -110,7 +110,7 @@ public partial class MainWindow
         PlayGameButton.IsVisible = !running;
         PauseGameButton.IsVisible = running;
         PlayGameButton.IsEnabled = _game is { IsRunning: true }
-                                   && state is { Phase: "paused" or "live-paused", Completed: < Replay.MaxFrames }
+                                   && state is { Paused: true, Completed: < Replay.MaxFrames }
                                    && (_game.IsLive || state.Completed < state.Total)
                                    && !_gameCommand && !_busy && _seeking is null
                                    && Project?.InvalidFrom is null;

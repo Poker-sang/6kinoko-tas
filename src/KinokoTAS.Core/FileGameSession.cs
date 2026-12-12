@@ -13,7 +13,10 @@ namespace KinokoTAS.Core;
 
 public sealed record SimulationProgress(string Stage, long Completed, long Total);
 
-public sealed record SessionState(long Sequence, long Completed, long Total, string Phase);
+public sealed record SessionState(long Sequence, long Completed, long Total, string Phase)
+{
+    public bool Paused => Phase is "paused" or "live-paused";
+}
 
 public sealed record PreviewFrame(long Completed, int Width, int Height, byte[] Pixels);
 
@@ -354,7 +357,7 @@ public sealed class FileGameSession : IGameSession
         IsLive = PlaybackSource is null;
         try
         {
-            await WaitAsync(s => s.Completed >= 1 && s.Phase.EndsWith("paused"), TimeSpan.FromSeconds(30), ct);
+            await WaitAsync(s => s.Completed >= 1 && s.Paused, TimeSpan.FromSeconds(30), ct);
             if (_editPlan is not null &&
                 !Supports(_editPlan.FrameCount == _editPlan.Source.Count ? "edits-v1" : "edits-v2"))
                 throw new NotSupportedException("游戏版本不支持输入重新模拟，请用新版游戏程序重新打开录制。");
@@ -592,10 +595,10 @@ public sealed class FileGameSession : IGameSession
         }
     }
 
-    private static GameState State(SessionState s, string id) => new(s.Completed, s.Phase.EndsWith("paused"), id);
+    private static GameState State(SessionState s, string id) => new(s.Completed, s.Paused, id);
 
     public async Task<GameState> PauseAsync(CancellationToken ct) =>
-        State(await SendAsync("pause", 0, s => s.Phase.EndsWith("paused"), ct), _identity);
+        State(await SendAsync("pause", 0, s => s.Paused, ct), _identity);
 
     private static void RequireFrameCapacity(long completed)
     {
@@ -622,7 +625,7 @@ public sealed class FileGameSession : IGameSession
 
         var target = paused.Frame + 1;
         return State(await SendAsync("target", target,
-            state => state.Completed >= target && state.Phase.EndsWith("paused"), ct), _identity);
+            state => state.Completed >= target && state.Paused, ct), _identity);
     }
 
     private async Task EngineSpeedAsync(double speed, CancellationToken ct)
@@ -707,8 +710,8 @@ public sealed class FileGameSession : IGameSession
             if (accelerated)
                 await EngineSpeedAsync(4, ct);
 
-            await SendAsync(fast ? "seek" : "target", target, s => s.Completed == target && s.Phase.EndsWith("paused"),
-                ct, TimeSpan.FromMinutes(30));
+            await SendAsync(fast ? "seek" : "target", target, s => s.Completed == target && s.Paused, ct,
+                TimeSpan.FromMinutes(30));
         }
         catch (OperationCanceledException)
         {
