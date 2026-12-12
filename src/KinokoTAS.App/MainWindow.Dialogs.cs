@@ -10,8 +10,7 @@ public partial class MainWindow
         if (_game?.IsRunning != true)
             return;
 
-        _input.Clear();
-        _game.Input(0);
+        ReleaseGameInput();
         await _game.PauseAsync(CancellationToken.None);
     }
 

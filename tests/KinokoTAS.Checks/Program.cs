@@ -422,11 +422,21 @@ internal static class Program
                 window.RefreshGameView();
                 var inputPath = Path.Combine(Path.GetDirectoryName(statePath)!, "input.txt");
                 var sequence = uiSession.ReadState()!.Sequence;
-                using var heldInput = File.Open(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                window.FindControl<TextBox>("BookmarkName")!.Focus();
-                WaitForUi(window.PauseOnDeactivateAsync());
-                Check(uiSession.ReadState()!.Sequence > sequence,
-                    "blocked input release on focus loss still lets the embedded session acknowledge pause");
+                Task<bool> blockedConfirmation;
+                using (var heldInput = File.Open(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    window.FindControl<TextBox>("BookmarkName")!.Focus();
+                    WaitForUi(window.PauseOnDeactivateAsync());
+                    Check(uiSession.ReadState()!.Sequence > sequence,
+                        "blocked input release on focus loss still lets the embedded session acknowledge pause");
+                    sequence = uiSession.ReadState()!.Sequence;
+                    blockedConfirmation = window.ConfirmContentAsync("验证录制", "确认回放", "开始", "取消");
+                }
+
+                ClickDialogButton(window, "PART_CloseButton");
+                WaitForUi(blockedConfirmation);
+                Check(!blockedConfirmation.Result && uiSession.ReadState()!.Sequence > sequence,
+                    "blocked input release still pauses the session before a cancellable dialog");
             }
 
             WaitForPreview(window);
