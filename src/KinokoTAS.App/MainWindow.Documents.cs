@@ -218,6 +218,9 @@ public partial class MainWindow
 
     public async Task SaveRecordingAsync(bool saveAs = false)
     {
+        if (HasEmptySourceEdits)
+            throw new InvalidOperationException(EmptySourceMessage);
+
         if (_game?.IsRunning == true)
             await _game.PauseAsync(CancellationToken.None);
 

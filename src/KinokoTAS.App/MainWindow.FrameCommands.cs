@@ -16,7 +16,9 @@ public partial class MainWindow
         var frame = Math.Clamp(Timeline.SelectedFrame, 0, Math.Max(0, Project.FrameCount - 1));
         Timeline.SelectedFrame = frame;
         FrameLabel.Text = Project.FrameCount == 0 ? "空录制" : frame.ToString("D6");
-        if (Project.FrameCount > 0)
+        if (Project.FrameCount is 0)
+            FrameDetails.Text = "";
+        else
         {
             var original = Project.SourceFrame(frame);
             FrameDetails.Text = original < 0
@@ -24,9 +26,12 @@ public partial class MainWindow
                 : $"时间 {frame / 60.0:F3} 秒\n原始来源帧 {original}\n原始 RNG 前 {Project.Source.RandomBefore(original):X8}\n原始 RNG 后 {Project.Source.RandomAfter(original):X8}\n原始检查值\n{Project.Source.Checkpoint(original):X16}";
         }
 
-        ValidationLabel.Text = Project.InvalidFrom is { } first
-            ? $"第 {first:N0} 帧起有编辑。F5 应用到录制；Ctrl+S 应用并保存 .krec。"
-            : "点击时间轴输入格修改按键；单击帧号选择，双击查看游戏画面。";
+        ValidationLabel.Text = Project switch
+        {
+            { Source.Count: 0 } => "原始录制为空，无法回放或应用修改。",
+            { InvalidFrom: { } first } => $"第 {first:N0} 帧起有编辑。F5 应用到录制，Ctrl+S 应用并保存 .krec。",
+            _ => "点击时间轴输入格修改按键，单击帧号选择，双击查看游戏画面。"
+        };
         Timeline.InvalidateVisual();
     }
 

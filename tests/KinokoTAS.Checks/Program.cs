@@ -762,7 +762,9 @@ internal static class Program
             var fresh = new FileGameSession(fakeExe, Path.Combine(output, "fresh-after-edits"), null,
                 Path.Combine(output, "initial"), new string('a', 64), true);
             WaitForUi(window.AttachGameSessionAsync(fresh));
-            Check(window.Project is null, "new recording cannot inherit stale input draft");
+            Check(window.Project is null &&
+                  window.FindControl<TextBlock>("ValidationLabel")!.Text!.Contains("只读"),
+                "new recording replaces the old input draft and its edit prompt");
             WaitForUi(window.SaveRecordingToAsync(Path.Combine(output, "fresh.krec")));
             var engineError = Path.Combine(Path.GetDirectoryName(fresh.BranchPath)!, "bridge", "error.txt");
             File.WriteAllText(engineError, "synthetic recording error");
@@ -879,6 +881,17 @@ internal static class Program
                   cleanWindow.FindControl<Image>("GameImage")!.Source is null &&
                   cleanWindow.FindControl<TimelineControl>("Timeline")!.Playhead == -1,
                 "opening another document clears the previous session preview and playhead");
+            WaitForUi(cleanWindow.OpenPathAsync(emptyPath));
+            Check(!cleanWindow.HasUnsavedChanges && cleanWindow.RecordingSavePath is null &&
+                  string.IsNullOrEmpty(cleanWindow.FindControl<TextBlock>("FrameDetails")!.Text) &&
+                  cleanWindow.FindControl<TextBlock>("EditWorkflowLabel")!.Text!.Contains("录制未保存"),
+                "clean empty draft clears stale frame details without claiming a saved krec");
+            cleanWindow.InsertEmptyFrames(0, 1);
+            Check(!cleanWindow.FindControl<Control>("ApplyEditsButton")!.IsEnabled &&
+                  !cleanWindow.FindControl<Control>("SaveRecordingButton")!.IsEnabled &&
+                  cleanWindow.FindControl<Control>("SaveButton")!.IsEnabled,
+                "edited empty source can be exported as a draft but cannot be applied or saved as a recording");
+            cleanWindow.Project!.Undo();
             cleanWindow.Close();
             cleanWindow.InsertEmptyFrames(0, 1);
             Dispatcher.UIThread.RunJobs();

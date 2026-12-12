@@ -11,6 +11,10 @@ namespace KinokoTAS.App;
 
 public partial class MainWindow
 {
+    private const string EmptySourceMessage = "空录制无法应用修改，请导出 .ktas 草稿。";
+
+    private bool HasEmptySourceEdits => Project is { Source.Count: 0, InvalidFrom: not null };
+
     private sealed record Recovery(string Path, int Frame, FrameBookmark[] Marks, TasProject? Draft);
 
     private readonly Stack<Recovery> _recoveries = [];
@@ -46,6 +50,9 @@ public partial class MainWindow
             StatusLabel.Text = "时间轴没有待应用的编辑。Ctrl+S 保存录制。";
             return;
         }
+
+        if (HasEmptySourceEdits)
+            throw new InvalidOperationException(EmptySourceMessage);
 
         if (_game is null)
         {
@@ -176,25 +183,30 @@ public partial class MainWindow
     {
         var pending = Project?.InvalidFrom is not null;
         var available = !_gameCommand && !_busy && _seeking is null;
-        ApplyEditsButton.IsEnabled = pending && available && Project?.Source.Count > 0 && _game?.IsLive != true;
+        ApplyEditsButton.IsEnabled = pending && available && !HasEmptySourceEdits && _game?.IsLive != true;
         SaveRecordingButton.Label = pending ? "应用并保存录制" : "保存录制";
-        SaveRecordingButton.IsEnabled = available && (Project is not null || _game is not null);
+        SaveRecordingButton.IsEnabled = available && !HasEmptySourceEdits && (Project is not null || _game is not null);
         UndoButton.IsEnabled = available && Project?.CanUndo == true;
         RedoButton.IsEnabled = available && Project?.CanRedo == true;
         var unsaved = HasUnsavedChanges;
         var filename = RecordingSavePath is not null ? System.IO.Path.GetFileName(RecordingSavePath)
             : Project is not null || _game is not null ? "未命名录制.krec" : null;
         Title = filename is null ? "6kinoko TAS" : $"{filename}{(unsaved ? " *" : "")} — 6kinoko TAS";
-        SavedPathLabel.Text = RecordingSavePath is null
-            ? "录制尚未保存 · Ctrl+S 选择 .krec 路径"
-            : $"{(unsaved ? "有未保存更改" : "当前录制")}：{RecordingSavePath}";
-        EditWorkflowLabel.Text = _operationProgress ?? (pending
-            ? $"待应用 · {Project!.EditCount:N0} 处编辑 · F5 应用到录制，Ctrl+S 应用并保存 .krec"
-            : _game is null && Project is null
-                ? "点击输入格编辑按键；F5 应用到录制，Ctrl+S 保存 .krec"
-                : unsaved
-                    ? "录制未保存 · Ctrl+S 保存 .krec（包含重点和初始存档）"
-                    : "录制已保存 · 时间轴没有待应用的编辑");
+        SavedPathLabel.Text = RecordingSavePath switch
+        {
+            null when HasEmptySourceEdits => "仅可导出 .ktas 草稿",
+            null => "录制尚未保存 · Ctrl+S 选择 .krec 路径",
+            _ => $"{(unsaved ? "有未保存更改" : "当前录制")}：{RecordingSavePath}"
+        };
+        EditWorkflowLabel.Text = _operationProgress ?? Project switch
+        {
+            null when _game is null => "点击输入格编辑按键，F5 应用到录制，Ctrl+S 保存 .krec",
+            _ when HasEmptySourceEdits => EmptySourceMessage,
+            { InvalidFrom: not null } draft =>
+                $"待应用 · {draft.EditCount:N0} 处编辑 · F5 应用到录制，Ctrl+S 应用并保存 .krec",
+            _ when unsaved || RecordingSavePath is null => "录制未保存 · Ctrl+S 保存 .krec（包含重点和初始存档）",
+            _ => "录制已保存 · 时间轴没有待应用的编辑"
+        };
     }
 
     private async void EditorShortcut(object? sender, KeyEventArgs e)

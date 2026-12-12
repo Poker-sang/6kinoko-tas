@@ -24,6 +24,7 @@ public partial class MainWindow
         _bookmarkFile = Path.Combine(session.SessionDirectory, "bookmarks.json");
         _liveTimeline = new();
         Timeline.LiveMasks = _liveTimeline.Masks;
+        ValidationLabel.Text = "录制中的时间轴只读，关闭录制后可编辑输入。";
     }
 
     private void UpdatePlaybackProject()
