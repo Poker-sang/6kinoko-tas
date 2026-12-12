@@ -25,17 +25,27 @@ internal static class Program
         Console.WriteLine("PASS " + name);
     }
 
-    private static void WaitForUi(Task task, [CallerArgumentExpression(nameof(task))] string? operation = null)
+    private static bool WaitUntil(Func<bool> ready, int timeoutMs = 5_000, Action? refresh = null)
     {
-        var deadline = Environment.TickCount64 + 30_000;
-        while (!task.IsCompleted)
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!ready())
         {
             if (Environment.TickCount64 >= deadline)
-                throw new TimeoutException($"UI operation timed out: {operation}");
+                return false;
 
             Dispatcher.UIThread.RunJobs();
+            refresh?.Invoke();
             Thread.Sleep(5);
         }
+
+        return true;
+    }
+
+    private static void WaitForUi(Task task, int timeoutMs = 30_000,
+        [CallerArgumentExpression(nameof(task))] string? operation = null)
+    {
+        if (!WaitUntil(() => task.IsCompleted, timeoutMs))
+            throw new TimeoutException($"UI operation timed out: {operation}");
 
         task.GetAwaiter().GetResult();
     }
@@ -43,13 +53,8 @@ internal static class Program
     private static void WaitForPreview(MainWindow window)
     {
         var image = window.FindControl<Image>("GameImage")!;
-        var deadline = Environment.TickCount64 + 10_000;
-        while (image.Source is null && Environment.TickCount64 < deadline)
-        {
-            window.RefreshGameView();
-            Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(10);
-        }
+        if (!WaitUntil(() => image.Source is not null, 10_000, window.RefreshGameView))
+            throw new TimeoutException("Embedded preview did not arrive");
     }
 
     private static void Reject(byte[] b, string name)
@@ -341,31 +346,14 @@ internal static class Program
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
 
             Check(!(window.Content as Control)!.IsEnabled, "dialog blocks background controls");
-            var primary = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_PrimaryButton");
-            primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var dialogDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (!confirmation.IsCompleted && DateTime.UtcNow < dialogDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(
-                confirmation is { IsCompletedSuccessfully: true, Result: true } &&
-                (window.Content as Control)!.IsEnabled,
+            ClickDialogButton(window, "PART_PrimaryButton");
+            WaitForUi(confirmation, 5_000);
+            Check(confirmation.Result && window.Content is Control { IsEnabled: true },
                 "dialog primary result restores background controls");
             var cancellation = window.ConfirmContentAsync("验证录制", "出现不同步时停止。", "开始回放", "取消");
-            Dispatcher.UIThread.RunJobs();
-            window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_CloseButton")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            dialogDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (!cancellation.IsCompleted && DateTime.UtcNow < dialogDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(cancellation is { IsCompletedSuccessfully: true, Result: false }, "dialog cancel returns false");
+            ClickDialogButton(window, "PART_CloseButton");
+            WaitForUi(cancellation, 5_000);
+            Check(!cancellation.Result, "dialog cancel returns false");
             WaitForUi(window.OpenPathAsync(replayPath));
             Dispatcher.UIThread.RunJobs();
             Check(window.Project?.Source.Count == 180, "UI loads source");
@@ -478,20 +466,15 @@ internal static class Program
             bookmarkList.ContextMenu!.Close();
             var renameTask = window.RenameBookmarkAsync(renameMark);
             Dispatcher.UIThread.RunJobs();
-            var renameDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (!window.GetVisualDescendants().OfType<KinokoTAS.App.Controls.ContentDialog>().Any() &&
-                   !renameTask.IsCompleted && DateTime.UtcNow < renameDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
+            if (!WaitUntil(() => renameTask.IsCompleted ||
+                    window.GetVisualDescendants().OfType<KinokoTAS.App.Controls.ContentDialog>().Any()))
+                throw new TimeoutException("Bookmark rename dialog did not open");
 
             var renameInput =
                 window.GetVisualDescendants().OfType<KinokoTAS.App.Controls.ContentDialog>().Single()
                     .Content as TextBox;
             renameInput!.Text = renamedName;
-            window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_PrimaryButton")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ClickDialogButton(window, "PART_PrimaryButton");
             WaitForUi(renameTask);
             Check(
                 bookmarkList.SelectedItem is FrameBookmark { Frame: 12 } renamed &&
@@ -595,23 +578,10 @@ internal static class Program
                 "unapplied layout cannot play the old source under shifted frame numbers");
             window.Project!.Undo();
             window.FindControl<ComboBox>("SpeedPicker")!.SelectedIndex = 2;
-            var fractionalDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (editingSession.PlaybackSpeed != 0.75 && DateTime.UtcNow < fractionalDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(editingSession.PlaybackSpeed == 0.75, "0.75x picker forwards correct speed to engine");
+            Check(WaitUntil(() => editingSession.PlaybackSpeed == 0.75),
+                "0.75x picker forwards correct speed to engine");
             window.FindControl<ComboBox>("SpeedPicker")!.SelectedIndex = 5;
-            var speedDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (editingSession.PlaybackSpeed != 4 && DateTime.UtcNow < speedDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(editingSession.PlaybackSpeed == 4, "speed picker controls connected engine");
+            Check(WaitUntil(() => editingSession.PlaybackSpeed == 4), "speed picker controls connected engine");
             window.Project.SetRange(0, 0, 4, false);
             timeline.SelectedFrame = 7;
             window.RefreshGameView();
@@ -653,14 +623,8 @@ internal static class Program
             portableWindow.Hide();
             var pendingApply = window.Project;
             window.FindControl<Control>("ApplyEditsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var applyDeadline = DateTime.UtcNow.AddSeconds(20);
-            while (ReferenceEquals(window.Project, pendingApply) && DateTime.UtcNow < applyDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(window.Project.EditCount == 0 && window.Project.Source.Held(0, 4) == 0,
+            Check(WaitUntil(() => !ReferenceEquals(window.Project, pendingApply), 20_000) &&
+                  window.Project.EditCount == 0 && window.Project.Source.Held(0, 4) == 0,
                 "UI adopts verified edited recording");
             Check(window.Project.InvalidFrom is null && !window.Project.IsEdited(0, 4),
                 "successful apply clears yellow pending cell marker");
@@ -767,47 +731,16 @@ internal static class Program
                 "live bookmark changes require saving and leave the previous source cache intact");
             Check(window.Title!.Contains(" *"), "bookmark edits immediately show unsaved star in current krec title");
             var newCancelled = window.NewRecordingAsync();
-            var promptDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (!window.GetVisualDescendants().OfType<Button>().Any(b => b.Name == "PART_CloseButton") &&
-                   DateTime.UtcNow < promptDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(
-                window.GetVisualDescendants().OfType<Button>()
-                    .Any(b => b is { Name: "PART_SecondaryButton", IsVisible: true }),
+            Check(WaitUntil(() => window.GetVisualDescendants().OfType<Button>()
+                    .Any(b => b is { Name: "PART_SecondaryButton", IsVisible: true })),
                 "new recording uses three-choice save dialog");
-            window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_CloseButton")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            while (!newCancelled.IsCompleted && DateTime.UtcNow < promptDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(newCancelled.IsCompletedSuccessfully && window.HasUnsavedChanges,
-                "cancel new recording preserves unsaved document");
+            ClickDialogButton(window, "PART_CloseButton");
+            WaitForUi(newCancelled, 5_000);
+            Check(window.HasUnsavedChanges, "cancel new recording preserves unsaved document");
             window.Close();
-            Dispatcher.UIThread.RunJobs();
-            promptDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (window.GetVisualDescendants().OfType<Button>().All(b => b.Name != "PART_CloseButton") &&
-                   DateTime.UtcNow < promptDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_CloseButton")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (var wait = 0; wait < 40; wait++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(window is { IsVisible: true, HasUnsavedChanges: true },
+            ClickDialogButton(window, "PART_CloseButton");
+            Check(WaitUntil(() => window.Content is Control { IsEnabled: true }) &&
+                  window is { IsVisible: true, HasUnsavedChanges: true },
                 "cancel exit keeps window and unsaved contents");
             WaitForUi(window.RestoreOverwriteAsync());
             Check(window.Project is { CanRedo: true } recovered &&
@@ -819,16 +752,10 @@ internal static class Program
             panel.Focus();
             var nextFrame = timeline.Playhead + 1;
             window.KeyPress(Key.F10, RawInputModifiers.None, PhysicalKey.F10, null);
-            var keyDeadline = DateTime.UtcNow.AddSeconds(5);
             var playButton = window.FindControl<Control>("PlayGameButton")!;
-            while ((timeline.Playhead < nextFrame || !playButton.IsEnabled) && DateTime.UtcNow < keyDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                window.RefreshGameView();
-                Thread.Sleep(5);
-            }
-
-            Check(timeline.Playhead == nextFrame && playButton.IsEnabled, "F10 steps once with preview focus");
+            Check(WaitUntil(() => timeline.Playhead >= nextFrame && playButton.IsEnabled,
+                      refresh: window.RefreshGameView) && timeline.Playhead == nextFrame,
+                "F10 steps once with preview focus");
             window.KeyRelease(Key.F10, RawInputModifiers.None, PhysicalKey.F10, null);
             WaitForUi(window.StopGameSessionAsync());
             window.Project!.SetRange(0, 0, 4, false);
@@ -859,48 +786,21 @@ internal static class Program
             Check(File.Exists(Path.Combine(externalSession.SessionDirectory, "external-window.txt")),
                 "external mode launch argument reaches child");
             ClickPlaybackThroughRefresh(window, "PauseGameButton");
-            var playbackDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (externalSession.ReadState()?.Phase != "live-paused" && DateTime.UtcNow < playbackDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(externalSession.ReadState()?.Phase == "live-paused",
+            Check(WaitUntil(() => externalSession.ReadState()?.Phase == "live-paused"),
                 "pause click survives refresh while live recording runs");
             window.RefreshGameView();
             ClickPlaybackThroughRefresh(window, "PlayGameButton");
-            playbackDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (externalSession.ReadState()?.Phase != "live" && DateTime.UtcNow < playbackDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(externalSession.ReadState()?.Phase == "live",
+            Check(WaitUntil(() => externalSession.ReadState()?.Phase == "live"),
                 "play click survives refresh and resumes live recording");
             WaitForUi(window.AddBookmarkAsync("重新挑战"));
             window.RefreshGameView();
             // Resume now also awaits the focus bridge; live phase alone does not mean
             // the asynchronous click handler has released its command guard.
-            playbackDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (!window.FindControl<Control>("PlayGameButton")!.IsEnabled && DateTime.UtcNow < playbackDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-                window.RefreshGameView();
-            }
-
-            Check(window.FindControl<Control>("PlayGameButton")!.IsEnabled, "bookmark pause enables live resume");
+            var resume = window.FindControl<Control>("PlayGameButton")!;
+            Check(WaitUntil(() => resume.IsEnabled, refresh: window.RefreshGameView),
+                "bookmark pause enables live resume");
             ClickPlaybackThroughRefresh(window, "PlayGameButton");
-            playbackDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (externalSession.ReadState()?.Phase != "live" && DateTime.UtcNow < playbackDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(externalSession.ReadState()?.Phase == "live",
+            Check(WaitUntil(() => externalSession.ReadState()?.Phase == "live"),
                 "recording resumes after bookmark without changing recording mode");
             WaitForUi(externalSession.PauseAsync(CancellationToken.None));
             var marked = (FrameBookmark) window.FindControl<ListBox>("BookmarkList")!.SelectedItem!;
@@ -935,16 +835,12 @@ internal static class Program
             File.Move(savePath, Path.Combine(output, "before-close-save.krec"));
             closingWindow.AddBookmarkAt(0, "退出前保存");
             closingWindow.Close();
-            ClickSaveChoice(closingWindow, "PART_PrimaryButton");
-            var closeDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (closingWindow.IsVisible && DateTime.UtcNow < closeDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
+            ClickDialogButton(closingWindow, "PART_PrimaryButton");
+            if (!WaitUntil(() => !closingWindow.IsVisible))
+                throw new TimeoutException("Save on exit did not close the editor");
 
             var closedPackage = RecordingPackage.Load(savePath);
-            Check(!closingWindow.IsVisible && closedPackage.Bookmarks.Any(m => m.Name == "退出前保存") &&
+            Check(closedPackage.Bookmarks.Any(m => m.Name == "退出前保存") &&
                   closedPackage.Initial["marisaA.dat"].SequenceEqual(savedPackage.Initial["marisaA.dat"]),
                 "save on exit retains the opened initial state and new bookmarks after the file moves");
             var cleanWindow = CreateWindow();
@@ -994,15 +890,9 @@ internal static class Program
             var packageBeforeDiscard = File.ReadAllBytes(savePath);
             discardWindow.AddBookmarkAt(0, "放弃退出");
             discardWindow.Close();
-            ClickSaveChoice(discardWindow, "PART_SecondaryButton");
-            closeDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (discardWindow.IsVisible && DateTime.UtcNow < closeDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(!discardWindow.IsVisible && File.ReadAllBytes(savePath).SequenceEqual(packageBeforeDiscard),
+            ClickDialogButton(discardWindow, "PART_SecondaryButton");
+            Check(WaitUntil(() => !discardWindow.IsVisible) &&
+                  File.ReadAllBytes(savePath).SequenceEqual(packageBeforeDiscard),
                 "discard on exit leaves saved package untouched");
             var shortcutWindow = CreateWindow();
             shortcutWindow.Show();
@@ -1078,15 +968,9 @@ internal static class Program
                 "verified layout replacement clears pending edits even when replay bytes match");
             saveFailureWindow.Project!.SetRange(2, 2, 4, false);
             saveFailureWindow.Close();
-            ClickSaveChoice(saveFailureWindow, "PART_PrimaryButton");
-            closeDeadline = DateTime.UtcNow.AddSeconds(20);
-            while (saveFailureWindow.IsVisible && DateTime.UtcNow < closeDeadline)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            Check(!saveFailureWindow.IsVisible && RecordingPackage.Load(protectedSave).Replay.Held(2, 4) == 0,
+            ClickDialogButton(saveFailureWindow, "PART_PrimaryButton");
+            Check(WaitUntil(() => !saveFailureWindow.IsVisible, 20_000) &&
+                  RecordingPackage.Load(protectedSave).Replay.Held(2, 4) == 0,
                 "close-save applies pending edits to krec and exits instead of exporting ktas");
             Check(File.ReadAllBytes(replayPath).SequenceEqual(data),
                 "all apply-and-save checks leave original fixture unchanged");
@@ -1100,14 +984,10 @@ internal static class Program
         }
     }
 
-    private static void ClickSaveChoice(MainWindow window, string name)
+    private static void ClickDialogButton(MainWindow window, string name)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (!window.GetVisualDescendants().OfType<Button>().Any(b => b.Name == name) && DateTime.UtcNow < deadline)
-        {
-            Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
-        }
+        if (!WaitUntil(() => window.GetVisualDescendants().OfType<Button>().Any(b => b.Name == name)))
+            throw new TimeoutException($"Dialog button {name} did not appear");
 
         window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name)
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1536,8 +1416,8 @@ internal static class Program
             "repeated snapshot preserves the playback prefix and the first live input after takeover");
         var bridge = Path.Combine(Path.GetDirectoryName(session.BranchPath)!, "bridge");
         File.WriteAllText(Path.Combine(bridge, "command.txt"), "999 stop 0\n");
-        var exitDeadline = DateTime.UtcNow.AddSeconds(10);
-        while (session.IsRunning && DateTime.UtcNow < exitDeadline)
+        var exitDeadline = Environment.TickCount64 + 10_000;
+        while (session.IsRunning && Environment.TickCount64 < exitDeadline)
             await Task.Delay(10);
 
         Check(!session.IsRunning, "external game close detected");
