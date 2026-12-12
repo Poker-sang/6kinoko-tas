@@ -160,7 +160,8 @@ public partial class MainWindow
 
         using var cancel = new CancellationTokenSource();
         _seeking = cancel;
-        _seekTarget = _game.ReadState()?.Completed ?? 1;
+        // A stopped process can leave error.txt behind. Restart uses the last acknowledged frame.
+        _seekTarget = Math.Max(1, Timeline.Playhead + 1);
         try
         {
             GameStatus.Text = "重新启动游戏，正在恢复位置…";
@@ -169,11 +170,11 @@ public partial class MainWindow
             _preview.Reset();
             _orderedGameWindow = 0;
             UpdatePlaybackProject();
-            RefreshGameView();
         }
         finally
         {
             _seeking = null;
+            RefreshGameView();
         }
     }
 

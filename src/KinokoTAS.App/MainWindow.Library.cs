@@ -121,8 +121,8 @@ public partial class MainWindow
 
         else if (_game is not null)
         {
-            await _game.PauseAsync(CancellationToken.None);
-            frame = checked((int) (_game.ReadState()!.Completed - 1));
+            var paused = await _game.PauseAsync(CancellationToken.None);
+            frame = checked((int) (paused.Frame - 1));
         }
         else if (Project?.Source.Count > 0)
             frame = Timeline.SelectedFrame;

@@ -915,6 +915,14 @@ internal static class Program
                 Path.Combine(output, "initial"), savedPackage.Replay.Identity);
             WaitForUi(cleanWindow.AttachGameSessionAsync(switching));
             WaitForPreview(cleanWindow);
+            WaitForUi(switching.StopAsync());
+            var oldBridge = Path.Combine(Path.GetDirectoryName(switching.BranchPath)!, "bridge");
+            File.WriteAllText(Path.Combine(oldBridge, "error.txt"), "old process error");
+            WaitForUi(cleanWindow.RestartGameAsync());
+            cleanWindow.CancelCurrentOperation();
+            WaitForPreview(cleanWindow);
+            Check(switching.IsRunning && !cleanWindow.FindControl<Control>("CancelOperationButton")!.IsEnabled,
+                "restart leaves errors in the old run and clears its cancellation state");
             var previousProject = cleanWindow.Project;
             var badSidecar = Path.Combine(output, "bad-sidecar.krec");
             File.WriteAllBytes(badSidecar, Fixture(1));

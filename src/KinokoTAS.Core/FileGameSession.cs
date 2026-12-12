@@ -552,14 +552,13 @@ public sealed class FileGameSession : IGameSession
                 mask |= 1u << i;
 
         Input(mask);
-        await PauseAsync(ct);
-        var s = ReadState() ?? throw new IOException("无引擎状态");
-        if (!IsLive && s.Completed >= s.Total)
+        var paused = await PauseAsync(ct);
+        if (!IsLive && paused.Frame >= _playbackFrames)
             throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
 
-        return State(
-            await SendAsync("target", s.Completed + 1,
-                x => x.Completed >= s.Completed + 1 && x.Phase.EndsWith("paused"), ct), _identity);
+        var target = paused.Frame + 1;
+        return State(await SendAsync("target", target,
+            state => state.Completed >= target && state.Phase.EndsWith("paused"), ct), _identity);
     }
 
     private async Task EngineSpeedAsync(double speed, CancellationToken ct)
@@ -679,7 +678,7 @@ public sealed class FileGameSession : IGameSession
     public async Task ReplayAllAsync(CancellationToken ct = default)
     {
         await SeekAsync(0, ct);
-        if (ReadState()!.Total > 1)
+        if (_playbackFrames > 1)
             await ResumeAsync(PlaybackSpeed, ct);
     }
 
