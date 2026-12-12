@@ -732,7 +732,11 @@ internal static class Program
             window.KeyRelease(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
             Check(!window.HasUnsavedChanges && !window.Title!.Contains(" *") && window.Project.CanRedo,
                 "Ctrl+Z in preview clears the title star when undo returns to the saved input");
+            var coveredFrame = timeline.Playhead;
+            var coveredMarks = markList.Items.OfType<FrameBookmark>().ToArray();
             WaitForUi(window.ToggleRecordingAsync());
+            Check(markList.Items.OfType<FrameBookmark>().SequenceEqual(coveredMarks.Where(m => m.Frame <= coveredFrame)),
+                "takeover removes only the bookmarks in the overwritten tail");
             Check(window.Project is null && !window.FindControl<Control>("RedoButton")!.IsEnabled &&
                   !window.FindControl<Control>("SaveButton")!.IsEnabled,
                 "takeover keeps the old draft and redo history out of live commands");
@@ -805,8 +809,10 @@ internal static class Program
             Check(window is { IsVisible: true, HasUnsavedChanges: true },
                 "cancel exit keeps window and unsaved contents");
             WaitForUi(window.RestoreOverwriteAsync());
-            Check(window.Project is { CanRedo: true } recovered && recovered.Source.Bytes.Span.SequenceEqual(beforeCover),
-                "record takeover undo restores the whole source tail and its redo history");
+            Check(window.Project is { CanRedo: true } recovered &&
+                  recovered.Source.Bytes.Span.SequenceEqual(beforeCover) && timeline.Playhead == coveredFrame &&
+                  markList.Items.OfType<FrameBookmark>().SequenceEqual(coveredMarks),
+                "takeover undo restores the source, redo history, original playhead and all bookmarks");
             // Shortcuts are routed through the preview, while text undo remains local.
             var panel = window.FindControl<Border>("GamePanel")!;
             panel.Focus();
@@ -1479,8 +1485,9 @@ internal static class Program
                 "stop waits for the pending command acknowledgement before closing");
         }
 
-        await session.TakeoverAsync();
-        Check(session.IsLive && session.ReadState()?.Phase == "live-paused", "takeover acknowledgment");
+        var boundary = await session.TakeoverAsync();
+        Check(boundary == 3 && session.IsLive && session.ReadState()?.Phase == "live-paused",
+            "takeover acknowledges the exact replay prefix");
         var liveProcess = session.GameProcessId;
         var captured = await session.CaptureRecordingAsync();
         Check(

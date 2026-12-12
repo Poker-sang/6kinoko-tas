@@ -112,12 +112,9 @@ public partial class MainWindow
             if (Project?.InvalidFrom is not null)
                 throw new InvalidOperationException("请先应用输入修改，或撤销草稿后再接管录制。");
 
-            await _game.PauseAsync(CancellationToken.None);
-            var recovery = CaptureRecovery();
-            await _game.TakeoverAsync();
-            _recoveries.Push(recovery);
+            var boundary = await _game.TakeoverAsync();
+            _recoveries.Push(CaptureRecovery(_game, boundary));
             StartLiveTimeline(_game);
-            var boundary = _game.ReadState()!.Completed;
             foreach (var mark in _bookmarks.Where(m => m.Frame >= boundary).ToArray())
                 _bookmarks.Remove(mark);
 

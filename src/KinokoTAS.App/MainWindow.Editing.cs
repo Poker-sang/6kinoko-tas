@@ -22,8 +22,9 @@ public partial class MainWindow
         public void Report(SimulationProgress value) => callback(value);
     }
 
-    private Recovery CaptureRecovery() => new(_game!.PlaybackSource ?? throw new InvalidOperationException("先完成当前录制。"),
-        Math.Max(0, checked((int) (_game.ReadState()?.Completed ?? 1) - 1)), [.. _bookmarks], Project);
+    private Recovery CaptureRecovery(FileGameSession session, long completed) =>
+        new(session.PlaybackSource ?? throw new InvalidOperationException("先完成当前录制。"),
+            Math.Max(0, checked((int) completed) - 1), [.. _bookmarks], Project);
 
     private void AdoptSession(FileGameSession session, TasProject project)
     {
@@ -59,10 +60,10 @@ public partial class MainWindow
         var selectedFrame = Math.Clamp(Timeline.SelectedFrame, 0, Project.FrameCount - 1);
         var draft = Project;
         var old = _game;
-        if (old.IsRunning)
-            await old.PauseAsync(CancellationToken.None);
-
-        var recovery = CaptureRecovery();
+        var completed = old.IsRunning
+            ? (await old.PauseAsync(CancellationToken.None)).Frame
+            : old.ReadState()?.Completed ?? 1;
+        var recovery = CaptureRecovery(old, completed);
         using var cancel = new CancellationTokenSource();
         _seeking = cancel;
         var wasBusy = _busy;

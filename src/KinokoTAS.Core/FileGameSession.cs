@@ -591,8 +591,7 @@ public sealed class FileGameSession : IGameSession
 
     public async Task<GameState> ResumeAsync(double speed, CancellationToken ct)
     {
-        var current = ReadState();
-        if (!IsLive && current is not null && current.Completed >= current.Total)
+        if (!IsLive && ReadState() is { } current && current.Completed >= current.Total)
             throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
 
         await SetSpeedAsync(speed, ct);
@@ -688,15 +687,16 @@ public sealed class FileGameSession : IGameSession
             await ResumeAsync(PlaybackSpeed, ct);
     }
 
-    public async Task TakeoverAsync(CancellationToken ct = default)
+    public async Task<long> TakeoverAsync(CancellationToken ct = default)
     {
         if (IsLive)
-            return;
+            return _lastCompleted;
 
         await PauseAsync(ct);
         Input(0);
-        await SendAsync("takeover", 0, s => s.Phase == "live-paused", ct);
+        var boundary = await SendAsync("takeover", 0, s => s.Phase == "live-paused", ct);
         IsLive = true;
+        return boundary.Completed;
     }
 
     public async Task<Replay> CaptureRecordingAsync(CancellationToken ct = default)
