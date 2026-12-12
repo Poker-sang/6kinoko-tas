@@ -654,9 +654,10 @@ public sealed class FileGameSession : IGameSession
         }
 
         await SetSpeedAsync(speed, ct);
-        // The last frame can finish before the first poll sees the playing state.
+        // Playback or live recording can hit its limit before the first poll.
         return State(await SendAsync("run", 0,
-            s => s.Phase is "playing" or "live" || s.Phase == "paused" && s.Completed == s.Total, ct), _identity);
+            s => s.Phase is "playing" or "live" || s.Phase == "paused" && s.Completed == s.Total ||
+                 s is { Phase: "live-paused", Completed: Replay.MaxFrames }, ct), _identity);
     }
 
     public async Task SeekAsync(long frame, CancellationToken ct = default)
@@ -756,7 +757,14 @@ public sealed class FileGameSession : IGameSession
         RequireFrameCapacity(paused.Frame);
         // Once takeover begins, wait for the live boundary so capture uses the correct branch.
         Input(0);
-        var boundary = await SendAsync("takeover", 0, s => s.Phase == "live-paused", CancellationToken.None);
+        var boundary = await SendAsync("takeover", 0, state =>
+        {
+            // A local step in the external window can finish the last frame after our pause.
+            if (state.Phase == "paused")
+                RequireFrameCapacity(state.Completed);
+
+            return state.Phase == "live-paused";
+        }, CancellationToken.None);
         IsLive = true;
         return boundary.Completed;
     }
