@@ -95,8 +95,6 @@ public partial class MainWindow
             _sourcePath = path;
             _documentUnsaved = loaded.InvalidFrom is not null;
             RecordingSavePath = Path.GetExtension(path).Equals(".krec", StringComparison.OrdinalIgnoreCase) ? path : null;
-            _lastSaved = RecordingSavePath;
-            OpenSavedButton.IsEnabled = RecordingSavePath is not null;
             _bookmarkFile = cache;
             _bookmarks.Clear();
             foreach (var mark in bookmarks)
@@ -272,7 +270,6 @@ public partial class MainWindow
             return;
 
         RecordingPackage.Save(output, replay, initial, _bookmarks.Where(m => m.Frame < replay.Count));
-        ShowSaved(output);
         RecordingSavePath = output;
         _documentUnsaved = false;
         _saveRevision++;
@@ -285,8 +282,8 @@ public partial class MainWindow
     {
         try
         {
-            if (_lastSaved is not null)
-                Process.Start(new ProcessStartInfo(Path.GetDirectoryName(_lastSaved)!) { UseShellExecute = true });
+            if (RecordingSavePath is { } path)
+                _ = Process.Start(new ProcessStartInfo(Path.GetDirectoryName(path)!) { UseShellExecute = true });
         }
         catch (Exception ex)
         {

@@ -15,9 +15,17 @@ namespace KinokoTAS.App;
 public partial class MainWindow
 {
     private readonly ObservableCollection<FrameBookmark> _bookmarks = [];
-    private string? _bookmarkFile, _lastSaved;
+    private string? _bookmarkFile;
 
-    public string? RecordingSavePath { get; private set; }
+    public string? RecordingSavePath
+    {
+        get;
+        private set
+        {
+            field = value;
+            OpenSavedButton.IsEnabled = value is not null;
+        }
+    }
 
     private void InitializeLibrary()
     {
@@ -76,13 +84,6 @@ public partial class MainWindow
     {
         GamePathLabel.Text = _gameExe is null ? "当前游戏：尚未选择（首次开始时选择一次）" : "当前游戏：" + _gameExe;
         ToolTip.SetTip(GamePathLabel, _gameExe);
-    }
-
-    private void ShowSaved(string path)
-    {
-        _lastSaved = path;
-        SavedPathLabel.Text = "已保存：" + path;
-        OpenSavedButton.IsEnabled = true;
     }
 
     private string BookmarkCache(Replay replay) => Path.Combine(Path.GetDirectoryName(_settings.Path)!, "bookmarks",

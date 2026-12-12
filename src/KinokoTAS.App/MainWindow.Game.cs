@@ -225,9 +225,6 @@ public partial class MainWindow
         {
             _bookmarkLayouts.Clear();
             RecordingSavePath = null;
-            _lastSaved = null;
-            OpenSavedButton.IsEnabled = false;
-            SavedPathLabel.Text = "保存位置：尚未保存";
             _savedLive = null;
             _bookmarks.Clear();
             StartLiveTimeline(session);
@@ -301,7 +298,6 @@ public partial class MainWindow
 
         EngineLabel.Text = "录制已保存";
         GameStatus.Text = branch;
-        ShowSaved(branch);
     }
 
     public async Task NewRecordingAsync()

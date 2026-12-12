@@ -712,7 +712,8 @@ internal static class Program
                 "recording session shows only pause command");
             var savePath = Path.Combine(output, "ui-current-save.krec");
             WaitForUi(window.SaveRecordingToAsync(savePath));
-            Check(window.RecordingSavePath == Path.GetFullPath(savePath), "save destination retained");
+            Check(window.RecordingSavePath == Path.GetFullPath(savePath) &&
+                  window.FindControl<Control>("OpenSavedButton")!.IsEnabled, "save destination retained");
             Check(RecordingPackage.Load(savePath).Replay.Count > 0, "live save produces complete package");
             WaitForUi(window.SaveRecordingAsync());
             Check(window.RecordingSavePath == Path.GetFullPath(savePath),
@@ -754,7 +755,9 @@ internal static class Program
             {
                 window.RefreshGameView();
                 Check(window.FindControl<Control>("RestartGameButton")!.IsEnabled &&
-                      window.FindControl<Control>("RestoreOverwriteButton")!.IsEnabled,
+                      window.FindControl<Control>("RestoreOverwriteButton")!.IsEnabled &&
+                      window.RecordingSavePath == savePath &&
+                      window.FindControl<TextBlock>("SavedPathLabel")!.Text!.Contains(savePath),
                     "failed replacement leaves the stopped session and its recovery history available");
             }
 
@@ -908,6 +911,7 @@ internal static class Program
                 "opening another document clears the previous session preview and playhead");
             WaitForUi(cleanWindow.OpenPathAsync(emptyPath));
             Check(!cleanWindow.HasUnsavedChanges && cleanWindow.RecordingSavePath is null &&
+                  !cleanWindow.FindControl<Control>("OpenSavedButton")!.IsEnabled &&
                   string.IsNullOrEmpty(cleanWindow.FindControl<TextBlock>("FrameDetails")!.Text) &&
                   cleanWindow.FindControl<TextBlock>("EditWorkflowLabel")!.Text!.Contains("录制未保存"),
                 "clean empty draft clears stale frame details without claiming a saved krec");
