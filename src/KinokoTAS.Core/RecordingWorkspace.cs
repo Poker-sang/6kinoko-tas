@@ -133,11 +133,13 @@ public sealed class RecordingWorkspace(string rootDirectory)
     {
         // The range dialog may have been open while the file was moved or replaced.
         var package = snapshot ?? RecordingPackage.Load(saved);
+        token.ThrowIfCancellationRequested();
         var root = Path.Combine(rootDirectory, "video-exports",
             "export-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
         var initial = Path.Combine(root, "initial");
         package.ExtractInitial(initial);
+        token.ThrowIfCancellationRequested();
         var session = new FileGameSession(executable, Path.Combine(root, "session"), package.Replay, initial,
             externalWindow: false, silent: true);
         return await VideoExporter.ExportAsync(session, encoder, output, first, last, progress, token)
