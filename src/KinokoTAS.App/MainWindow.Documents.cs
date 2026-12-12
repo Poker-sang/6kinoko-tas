@@ -204,8 +204,7 @@ public partial class MainWindow
         if (exportingSource && (output.Equals(_sourcePath, comparison) || output.Equals(RecordingSavePath, comparison)))
             throw new IOException("请使用不同路径，原始文件保持只读。");
 
-        if (_game is not null && output.StartsWith(
-                Path.TrimEndingDirectorySeparator(_game.SessionDirectory) + Path.DirectorySeparatorChar, comparison))
+        if (_game is not null && output.StartsWith(_game.SessionDirectory + Path.DirectorySeparatorChar, comparison))
             throw new IOException("请选择会话目录外的保存位置。");
 
         if (_recoveries.Any(recovery => output.Equals(recovery.Path, comparison)))

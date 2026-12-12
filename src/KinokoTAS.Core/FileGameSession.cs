@@ -143,7 +143,7 @@ public sealed class FileGameSession : IGameSession
         ExternalWindow = externalWindow;
         Silent = silent;
         _executable = Path.GetFullPath(exe);
-        _root = Path.GetFullPath(sessionRoot);
+        _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sessionRoot));
         _identity = replayIdentity;
         if (Directory.Exists(_root))
             throw new IOException("会话目录已存在。");
