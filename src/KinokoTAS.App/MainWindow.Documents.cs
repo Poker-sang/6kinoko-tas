@@ -61,7 +61,7 @@ public partial class MainWindow
 
         var previous = Project;
         await OpenPathAsync(path);
-        if (!ReferenceEquals(previous, Project) && _sourcePath == Path.GetFullPath(path) && Project?.Source.Count > 0)
+        if (!ReferenceEquals(previous, Project) && _openedPath == Path.GetFullPath(path) && Project?.Source.Count > 0)
             await Operate(() => LaunchGame(false));
     }
 
@@ -92,7 +92,7 @@ public partial class MainWindow
             EngineLabel.Text = "播放控制 · 尚未开始";
             GameStatus.Text = "当前录制尚未连接游戏。";
             Project = loaded;
-            _sourcePath = path;
+            _openedPath = path;
             _documentUnsaved = loaded.InvalidFrom is not null;
             RecordingSavePath = Path.GetExtension(path).Equals(".krec", StringComparison.OrdinalIgnoreCase) ? path : null;
             _bookmarkFile = cache;
@@ -201,7 +201,8 @@ public partial class MainWindow
     {
         var output = Path.GetFullPath(path);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (exportingSource && (output.Equals(_sourcePath, comparison) || output.Equals(RecordingSavePath, comparison)))
+        if (exportingSource && (output.Equals(_openedPath, comparison) || output.Equals(_timelineSource, comparison) ||
+                                output.Equals(RecordingSavePath, comparison)))
             throw new IOException("请使用不同路径，原始文件保持只读。");
 
         if (_game is not null && output.StartsWith(_game.SessionDirectory + Path.DirectorySeparatorChar, comparison))

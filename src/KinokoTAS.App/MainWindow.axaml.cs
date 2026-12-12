@@ -26,7 +26,7 @@ public partial class MainWindow : Window
 
     private bool _allowClose;
     private bool _busy;
-    private string? _sourcePath;
+    private string? _openedPath;
     private readonly EditorSettingsStore _settings;
     private readonly RecordingWorkspace _workspace;
     private readonly GameInputState _input = new();

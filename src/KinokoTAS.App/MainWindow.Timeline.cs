@@ -18,7 +18,6 @@ public partial class MainWindow
     {
         // A takeover keeps the previous project in recovery, never in the live editing controls.
         Project = null;
-        _sourcePath = null;
         _timelineSource = null;
         _documentUnsaved = true;
         _bookmarkFile = Path.Combine(session.SessionDirectory, "bookmarks.json");
@@ -46,7 +45,6 @@ public partial class MainWindow
     {
         Project = project;
         _bookmarkFile = BookmarkCache(project.Source);
-        _sourcePath = path;
         _timelineSource = path;
         Timeline.LiveMasks = null;
         Refresh();

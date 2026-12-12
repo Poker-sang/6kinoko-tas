@@ -152,7 +152,7 @@ public partial class MainWindow
         if (_game is not null)
             return Path.Combine(_game.SessionDirectory, "initial");
 
-        var initial = _workspace.FindInitialDirectory(_sourcePath, Project);
+        var initial = _workspace.FindInitialDirectory(_timelineSource ?? _openedPath, Project);
         if (initial is not null)
             return initial;
 
@@ -224,6 +224,7 @@ public partial class MainWindow
         if (session.IsLive)
         {
             _bookmarkLayouts.Clear();
+            _openedPath = null;
             RecordingSavePath = null;
             _savedLive = null;
             _bookmarks.Clear();
