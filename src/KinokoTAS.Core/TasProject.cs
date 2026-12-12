@@ -25,6 +25,8 @@ public sealed record FrameLayoutChange(long Id, int First, int Removed, int Inse
 
 public sealed class TasProject
 {
+    private const int ManifestLimit = 128 * 1024 * 1024;
+
     public Replay Source { get; }
 
     public string SourceName { get; }
@@ -302,22 +304,28 @@ public sealed class TasProject
 
     public void Save(string path, string? initial, IEnumerable<FrameBookmark>? bookmarks)
     {
-        var package = initial is not null
-            ? RecordingPackage.Capture(Source, initial, [])
-            : EmbeddedRecording ?? new RecordingPackage(Source, [], new());
         var marks = (bookmarks ?? EmbeddedBookmarks ?? []).ToArray();
-        if (marks.Any(m => m.Frame < 0 || m.Frame >= FrameCount || string.IsNullOrWhiteSpace(m.Name)))
+        if (string.IsNullOrWhiteSpace(SourceName))
+            throw new InvalidDataException("草稿来源名称无效。");
+
+        if (marks.Any(m => m is null || m.Frame < 0 || m.Frame >= FrameCount || string.IsNullOrWhiteSpace(m.Name)))
             throw new InvalidDataException("草稿重点无效。");
 
+        var package = initial is not null
+            ? RecordingPackage.Capture(Source, initial, [])
+            : new RecordingPackage(Source, [], EmbeddedRecording?.Initial ?? new());
         AtomicFile.Write(path, stream =>
         {
             using var zip = new ZipArchive(stream, ZipArchiveMode.Create, true);
             using (var raw = zip.CreateEntry("source.krec", CompressionLevel.Optimal).Open())
-                new RecordingPackage(Source, [], package.Initial).WriteTo(raw);
+                package.WriteTo(raw);
 
             var manifest = new ProjectManifest(3, SourceName, [], [.. _frames], marks);
             using var json = zip.CreateEntry("project.json", CompressionLevel.Optimal).Open();
             JsonSerializer.Serialize(json, manifest, RecordingJsonContext.Default.ProjectManifest);
+            // In create mode the entry stream counts uncompressed bytes, while ZipArchiveEntry.Length is unavailable.
+            if (json.Position > ManifestLimit)
+                throw new InvalidDataException("项目清单超过大小限制。");
         });
     }
 
@@ -330,7 +338,7 @@ public sealed class TasProject
         var raw = zip.GetEntry("source.krec") ?? throw new InvalidDataException("缺少原始录制。");
         var json = zip.GetEntry("project.json") ?? throw new InvalidDataException("缺少项目清单。");
         if (raw.Length > Replay.HeaderSize + (long) Replay.RecordSize * Replay.MaxFrames + 65 * 1024 * 1024 ||
-            json.Length > 128 * 1024 * 1024)
+            json.Length > ManifestLimit)
             throw new InvalidDataException("项目超过大小限制。");
 
         using var memory = new MemoryStream();
