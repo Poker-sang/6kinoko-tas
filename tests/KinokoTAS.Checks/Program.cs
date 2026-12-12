@@ -485,7 +485,7 @@ internal static class Program
                     WaitForUi(window.StopGameSessionAsync());
                     throw new Exception("stop succeeded with a locked command mailbox");
                 }
-                catch (IOException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
                     Check(uiSession.IsRunning && window.CurrentGameProcessId == processId,
                         "failed stop keeps the running session attached for retry");
