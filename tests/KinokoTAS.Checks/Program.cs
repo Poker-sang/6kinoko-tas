@@ -1519,6 +1519,21 @@ internal static class Program
             await Task.Delay(10);
 
         Check(!session.IsRunning, "external game close detected");
+        var closedBranch = File.ReadAllBytes(session.BranchPath);
+        var unrelated = (byte[]) closedBranch.Clone();
+        unrelated[16] = (byte) 'b';
+        File.WriteAllBytes(session.BranchPath, unrelated);
+        try
+        {
+            await session.CaptureRecordingAsync();
+            throw new Exception("capture accepted an unrelated closed branch");
+        }
+        catch (InvalidDataException)
+        {
+            File.WriteAllBytes(session.BranchPath, closedBranch);
+            Check((await session.CaptureRecordingAsync()).Count == 4, "closed branch capture checks session identity");
+        }
+
         var preview = session.ReadPreview() ?? throw new Exception("missing last preview");
         Check(session.ReadPreview(preview.Completed) is null &&
               session.ReadPreview(preview.Completed + 1)?.Completed == preview.Completed,

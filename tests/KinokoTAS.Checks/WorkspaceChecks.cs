@@ -39,8 +39,12 @@ internal static class WorkspaceChecks
         var save = Path.Combine(saves, "marisaA.dat");
         File.WriteAllText(save, "before");
         var metadata = new SessionMetadata(1, replay.Identity, "unused", "source.krec", [new("marisaA.dat", FileGameSession.HashFile(save))]);
-        File.WriteAllText(Path.Combine(root, "session.json"), JsonSerializer.Serialize(metadata, RecordingJsonContext.Default.SessionMetadata));
-        RecordingWorkspace.VerifyInitial(saves, engine);
+        var manifest = Path.Combine(root, "session.json");
+        File.WriteAllText(manifest, JsonSerializer.Serialize(metadata with { Identity = new string('b', 64) },
+            RecordingJsonContext.Default.SessionMetadata));
+        check(PlaybackRejected(), "workspace rejects a different session identity even when all initial files match");
+        File.WriteAllText(manifest, JsonSerializer.Serialize(metadata, RecordingJsonContext.Default.SessionMetadata));
+        RecordingWorkspace.VerifyInitial(saves, replay, engine);
         File.WriteAllText(save, "after");
         check(PlaybackRejected(), "workspace rejects altered initial save before launching game");
         File.WriteAllText(save, "before");

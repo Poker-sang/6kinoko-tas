@@ -69,7 +69,7 @@ public sealed class RecordingWorkspace(string rootDirectory)
         project.ExportSource(source);
         var session = CreateSession(executable, source, initial, project.Source.Identity, externalWindow);
         // Check the snapshot the child will actually use, after any confirmation dialog.
-        VerifyInitial(initial, executable, Path.Combine(session.SessionDirectory, "initial"));
+        VerifyInitial(initial, project.Source, executable, Path.Combine(session.SessionDirectory, "initial"));
         return session;
     }
 
@@ -80,7 +80,7 @@ public sealed class RecordingWorkspace(string rootDirectory)
                 "session-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]),
             source, initial, identity, externalWindow);
 
-    public static void VerifyInitial(string initial, string? executable = null, string? snapshot = null)
+    public static void VerifyInitial(string initial, Replay replay, string? executable = null, string? snapshot = null)
     {
         if (Directory.GetParent(initial) is not { } root)
             return;
@@ -103,6 +103,9 @@ public sealed class RecordingWorkspace(string rootDirectory)
         if (File.Exists(manifest))
         {
             using var json = JsonDocument.Parse(File.ReadAllText(manifest));
+            if (!json.RootElement.TryGetProperty("identity", out var identity) || identity.GetString() != replay.Identity)
+                throw new InvalidDataException("初始存档清单与录制身份不一致。");
+
             VerifyFiles(json.RootElement.GetProperty("files").EnumerateArray().Select(entry =>
                 new InitialFile(entry.GetProperty("path").GetString()!, entry.GetProperty("sha256").GetString()!)));
 
@@ -125,7 +128,10 @@ public sealed class RecordingWorkspace(string rootDirectory)
             return;
 
         var metadata = JsonSerializer.Deserialize(File.ReadAllText(manifest), RecordingJsonContext.Default.SessionMetadata);
-        VerifyFiles(metadata?.InitialFiles ?? throw new InvalidDataException("分支初始存档清单无效。"));
+        if (metadata is not { InitialFiles: not null } || metadata.Identity != replay.Identity)
+            throw new InvalidDataException("分支初始存档清单无效或与录制身份不一致。");
+
+        VerifyFiles(metadata.InitialFiles);
     }
 
     public Task<VideoExportResult> ExportVideoAsync(string saved, string executable, string output, int first, int last,
