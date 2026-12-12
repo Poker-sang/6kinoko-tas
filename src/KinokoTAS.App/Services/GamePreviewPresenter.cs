@@ -13,7 +13,13 @@ internal sealed class GamePreviewPresenter(Image image) : IDisposable
 
     public long Completed { get; private set; } = -1;
 
-    public void Reset() => Completed = -1;
+    public void Reset()
+    {
+        image.Source = null;
+        _bitmap?.Dispose();
+        _bitmap = null;
+        Completed = -1;
+    }
 
     public void Show(PreviewFrame? frame)
     {
@@ -38,9 +44,7 @@ internal sealed class GamePreviewPresenter(Image image) : IDisposable
 
     public void Dispose()
     {
-        _bitmap?.Dispose();
-        _bitmap = null;
-        image.Source = null;
+        Reset();
         GC.SuppressFinalize(this);
     }
 }

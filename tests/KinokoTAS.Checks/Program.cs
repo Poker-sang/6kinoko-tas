@@ -40,6 +40,18 @@ internal static class Program
         task.GetAwaiter().GetResult();
     }
 
+    private static void WaitForPreview(MainWindow window)
+    {
+        var image = window.FindControl<Image>("GameImage")!;
+        var deadline = Environment.TickCount64 + 10_000;
+        while (image.Source is null && Environment.TickCount64 < deadline)
+        {
+            window.RefreshGameView();
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+    }
+
     private static void Reject(byte[] b, string name)
     {
         try
@@ -399,14 +411,7 @@ internal static class Program
                 }
             }
 
-            var previewDeadline = DateTime.UtcNow.AddSeconds(10);
-            while (window.FindControl<Image>("GameImage")!.Source is null && DateTime.UtcNow < previewDeadline)
-            {
-                window.RefreshGameView();
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(10);
-            }
-
+            WaitForPreview(window);
             Check(window.FindControl<Image>("GameImage")!.Source is not null, "embedded preview arrives in UI");
             Check(
                 window.FindControl<Control>("PlayGameButton")!.IsVisible &&
@@ -906,14 +911,24 @@ internal static class Program
             var cleanWindow = CreateWindow();
             cleanWindow.Show();
             WaitForUi(cleanWindow.OpenPathAsync(savePath));
+            var switching = new FileGameSession(fakeExe, Path.Combine(output, "ui-switch"), savePath,
+                Path.Combine(output, "initial"), savedPackage.Replay.Identity);
+            WaitForUi(cleanWindow.AttachGameSessionAsync(switching));
+            WaitForPreview(cleanWindow);
             var previousProject = cleanWindow.Project;
             var badSidecar = Path.Combine(output, "bad-sidecar.krec");
             File.WriteAllBytes(badSidecar, Fixture(1));
             File.WriteAllText(badSidecar + ".bookmarks.json", "[null]");
             WaitForUi(cleanWindow.OpenPathAsync(badSidecar));
             Check(previousProject is not null && ReferenceEquals(cleanWindow.Project, previousProject) &&
-                  cleanWindow.RecordingSavePath == savePath,
-                "invalid legacy bookmarks leave the open project and save destination intact");
+                  cleanWindow.RecordingSavePath == savePath && switching.IsRunning &&
+                  cleanWindow.FindControl<Image>("GameImage")!.Source is not null,
+                "invalid legacy bookmarks leave the active playback, project and save destination intact");
+            WaitForUi(cleanWindow.OpenPathAsync(packed));
+            Check(!switching.IsRunning && cleanWindow.RecordingSavePath == packed &&
+                  cleanWindow.FindControl<Image>("GameImage")!.Source is null &&
+                  cleanWindow.FindControl<TimelineControl>("Timeline")!.Playhead == -1,
+                "opening another document clears the previous session preview and playhead");
             cleanWindow.Close();
             cleanWindow.InsertEmptyFrames(0, 1);
             Dispatcher.UIThread.RunJobs();

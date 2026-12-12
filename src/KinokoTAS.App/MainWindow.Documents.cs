@@ -51,10 +51,19 @@ public partial class MainWindow
 
             _bookmarkLayouts.Clear();
             _recoveries.Clear();
+            _preview.Reset();
+            _timelineSource = null;
+            _liveTimeline = new();
+            Timeline.Playhead = -1;
+            RecordToggle.IsChecked = false;
+            EngineLabel.Text = "播放控制 · 尚未开始";
+            GameStatus.Text = "当前录制尚未连接游戏。";
             Project = loaded;
             _sourcePath = path;
             _documentUnsaved = loaded.InvalidFrom is not null;
             RecordingSavePath = Path.GetExtension(path).Equals(".krec", StringComparison.OrdinalIgnoreCase) ? path : null;
+            _lastSaved = RecordingSavePath;
+            OpenSavedButton.IsEnabled = RecordingSavePath is not null;
             _bookmarkFile = cache;
             _bookmarks.Clear();
             foreach (var mark in bookmarks)
