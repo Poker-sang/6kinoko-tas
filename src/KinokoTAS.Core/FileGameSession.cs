@@ -256,6 +256,10 @@ public sealed class FileGameSession : IGameSession
             start.Environment["SDL_AUDIO_DRIVER"] = "dummy";
 
         _ = start.Environment.Remove("KINOKO_REPLAY_MODE");
+        // Modern rejects Mod launch state when recording or replaying.
+        _ = start.Environment.Remove("KINOKO_MOD_CATALOG");
+        _ = start.Environment.Remove("KINOKO_MOD_STAGE");
+
         // The engine cannot protect the editor's original package from an inherited log path.
         if (start.Environment.ContainsKey("KINOKO_REPLAY_DETAILS"))
             start.Environment["KINOKO_REPLAY_DETAILS"] = Path.Combine(_run, "replay-details.log");

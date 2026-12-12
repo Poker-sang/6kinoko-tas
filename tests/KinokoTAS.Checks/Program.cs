@@ -990,6 +990,10 @@ internal static class Program
     {
         string Arg(string name) => args[Array.IndexOf(args, name) + 1];
         string bridge = Arg("--tas-dir"), output = Arg("--tas-output");
+        if (Environment.GetEnvironmentVariable("KINOKO_MOD_CATALOG") is not null ||
+            Environment.GetEnvironmentVariable("KINOKO_MOD_STAGE") is not null)
+            throw new InvalidOperationException("Mod launch settings leaked into a TAS session.");
+
         if (Environment.GetEnvironmentVariable("KINOKO_REPLAY_DETAILS") is { } details)
             File.WriteAllText(Path.Combine(bridge, "details-path.txt"), details);
 
@@ -1239,16 +1243,19 @@ internal static class Program
         var exe = Path.Combine(fake, Path.GetFileName(Environment.ProcessPath!));
         await using var session = new FileGameSession(exe, Path.Combine(output, "protocol-session"), replay, initial,
             new string('a', 64));
-        const string detailsVariable = "KINOKO_REPLAY_DETAILS";
-        var originalDetails = Environment.GetEnvironmentVariable(detailsVariable);
+        string[] variables = ["KINOKO_REPLAY_DETAILS", "KINOKO_MOD_CATALOG", "KINOKO_MOD_STAGE"];
+        var original = variables.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         try
         {
-            Environment.SetEnvironmentVariable(detailsVariable, replay);
+            Environment.SetEnvironmentVariable("KINOKO_REPLAY_DETAILS", replay);
+            Environment.SetEnvironmentVariable("KINOKO_MOD_CATALOG", Path.Combine(output, "catalog.tsv"));
+            Environment.SetEnvironmentVariable("KINOKO_MOD_STAGE", "fixture");
             await session.StartAsync();
         }
         finally
         {
-            Environment.SetEnvironmentVariable(detailsVariable, originalDetails);
+            foreach (var (name, value) in original)
+                Environment.SetEnvironmentVariable(name, value);
         }
 
         var details = File.ReadAllText(Directory.GetFiles(session.SessionDirectory, "details-path.txt",
@@ -1256,7 +1263,7 @@ internal static class Program
         Check(Path.GetDirectoryName(details) == Path.GetDirectoryName(session.BranchPath) &&
               details != session.BranchPath && Path.GetFileName(details) != "replay-status.txt",
             "inherited replay diagnostics are isolated from the original, branch and status files");
-        Check(session.ReadState()?.Completed == 1, "engine handshake and initial pause");
+        Check(session.ReadState()?.Completed == 1, "engine handshake and initial pause ignore inherited Mod settings");
         await session.SetSpeedAsync(0.5);
         Check(session.PlaybackSpeed == 0.5, "slow playback speed acknowledged");
         await session.SeekAsync(10);
