@@ -1,22 +1,19 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace KinokoTAS.Core;
 
 public sealed class BookmarkLayoutHistory
 {
-    private readonly Dictionary<TasProject, Dictionary<long, List<FrameBookmark>>> _projects = [];
+    // A discarded recovery must not keep its entire replay alive through the bookmark history.
+    private readonly ConditionalWeakTable<TasProject, Dictionary<long, List<FrameBookmark>>> _projects = new();
 
     public void Clear() => _projects.Clear();
 
     public FrameBookmark[] Apply(TasProject project, IEnumerable<FrameBookmark> bookmarks, FrameLayoutChange change)
     {
-        if (!_projects.TryGetValue(project, out var history))
-        {
-            history = [];
-            _projects.Add(project, history);
-        }
-
+        var history = _projects.GetValue(project, static _ => []);
         var removed = change.Forward ? change.Removed : change.Inserted;
         var inserted = change.Forward ? change.Inserted : change.Removed;
         var end = change.First + removed;
