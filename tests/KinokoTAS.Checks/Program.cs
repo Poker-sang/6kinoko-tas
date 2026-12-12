@@ -437,12 +437,15 @@ internal static class Program
                 "bookmark captures completed game frame");
             string pointerName = "pointer-" + Path.GetFileName(output),
                 renamedName = "renamed-" + Path.GetFileName(output);
+            var bookmarkList = window.FindControl<ListBox>("BookmarkList")!;
+            window.AddBookmarkAt(12, renamedName);
+            window.AddBookmarkAt(12, pointerName);
+            var priorMarks = bookmarkList.Items.Cast<FrameBookmark>().ToArray();
             window.AddBookmarkAt(12, pointerName);
             Dispatcher.UIThread.RunJobs();
-            var bookmarkList = window.FindControl<ListBox>("BookmarkList")!;
-            var bookmarkItem = bookmarkList.GetVisualDescendants().OfType<ListBoxItem>()
-                .Single(item => item.Content is FrameBookmark mark && mark.Name == pointerName);
-            var bookmarkPoint = bookmarkItem.TranslatePoint(new Point(8, 8), window)!.Value;
+            Point BookmarkPoint() => bookmarkList.ContainerFromIndex(priorMarks.Length)!
+                .TranslatePoint(new Point(8, 8), window)!.Value;
+            var bookmarkPoint = BookmarkPoint();
             window.MouseDown(bookmarkPoint, MouseButton.Left);
             window.MouseUp(bookmarkPoint, MouseButton.Left);
             window.MouseDown(bookmarkPoint, MouseButton.Left);
@@ -451,15 +454,14 @@ internal static class Program
             Check(timeline.SelectedFrame == 12 && uiSession.ReadState()!.Completed == 1,
                 "bookmark double click selects timeline without seeking engine");
             Dispatcher.UIThread.RunJobs();
-            bookmarkItem = bookmarkList.GetVisualDescendants().OfType<ListBoxItem>()
-                .Single(item => item.Content is FrameBookmark mark && mark.Name == pointerName);
-            bookmarkPoint = bookmarkItem.TranslatePoint(new Point(8, 8), window)!.Value;
+            bookmarkPoint = BookmarkPoint();
             window.MouseDown(bookmarkPoint, MouseButton.Right);
             window.MouseUp(bookmarkPoint, MouseButton.Right);
             Dispatcher.UIThread.RunJobs();
             Console.WriteLine(
                 $"Bookmark context: selected={bookmarkList.SelectedItem}, open={bookmarkList.ContextMenu?.IsOpen}, point={bookmarkPoint}");
             Check(
+                bookmarkList.SelectedIndex == priorMarks.Length &&
                 bookmarkList.SelectedItem is FrameBookmark clicked && clicked.Name == pointerName &&
                 bookmarkList.ContextMenu?.IsOpen == true, "bookmark right click targets clicked item");
             var renameMark = (FrameBookmark) bookmarkList.SelectedItem!;
@@ -477,11 +479,10 @@ internal static class Program
             ClickDialogButton(window, "PART_PrimaryButton");
             WaitForUi(renameTask);
             Check(
+                bookmarkList.SelectedIndex == priorMarks.Length &&
                 bookmarkList.SelectedItem is FrameBookmark { Frame: 12 } renamed &&
-                renamed.Name == renamedName, "bookmark rename preserves frame");
-            var renamedItem = bookmarkList.GetVisualDescendants().OfType<ListBoxItem>()
-                .Single(item => item.Content is FrameBookmark mark && mark.Name == renamedName);
-            bookmarkPoint = renamedItem.TranslatePoint(new Point(8, 8), window)!.Value;
+                renamed.Name == renamedName, "bookmark rename preserves frame and targets the clicked duplicate");
+            bookmarkPoint = BookmarkPoint();
             window.MouseDown(bookmarkPoint, MouseButton.Right);
             window.MouseUp(bookmarkPoint, MouseButton.Right);
             Dispatcher.UIThread.RunJobs();
@@ -490,10 +491,8 @@ internal static class Program
             deleteMark.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             bookmarkList.ContextMenu.Close();
             Dispatcher.UIThread.RunJobs();
-            Check(
-                bookmarkList.Items.OfType<FrameBookmark>().All(mark => mark.Name != renamedName) &&
-                bookmarkList.Items.OfType<FrameBookmark>().Any(mark => mark.Name == "测试重点"),
-                "context deletion preserves other bookmarks");
+            Check(bookmarkList.Items.Cast<FrameBookmark>().SequenceEqual(priorMarks),
+                "context deletion preserves earlier bookmarks with the same frame and name");
             using (var screenshot = window.CaptureRenderedFrame() ?? throw new Exception("No rendered UI"))
                 screenshot.Save(Path.Combine(output, "editor.png"),
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());

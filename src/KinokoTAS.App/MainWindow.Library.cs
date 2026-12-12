@@ -63,7 +63,7 @@ public partial class MainWindow
         var buttons = e.GetCurrentPoint(BookmarkList).Properties;
         if (buttons.IsRightButtonPressed)
         {
-            BookmarkList.SelectedItem = mark;
+            BookmarkList.SelectedIndex = BookmarkList.IndexFromContainer(item);
             BookmarkList.ContextMenu?.Close();
             var remove = new MenuItem { Header = "删除重点" };
             remove.Click += (_, _) => RemoveBookmark(mark);
@@ -73,7 +73,7 @@ public partial class MainWindow
         }
         else if (buttons.IsLeftButtonPressed && e.ClickCount == 2)
         {
-            BookmarkList.SelectedItem = mark;
+            BookmarkList.SelectedIndex = BookmarkList.IndexFromContainer(item);
             FollowLatest.IsChecked = false;
             SelectFrame(mark.Frame);
             e.Handled = true;
@@ -146,7 +146,7 @@ public partial class MainWindow
             string.IsNullOrWhiteSpace(name) ? $"重点 {_bookmarks.Count + 1}" : name.Trim());
         _bookmarks.Add(mark);
         PersistBookmarks();
-        BookmarkList.SelectedItem = mark;
+        BookmarkList.SelectedIndex = _bookmarks.Count - 1;
         StatusLabel.Text = $"已添加书签：{mark}";
     }
 
@@ -185,14 +185,28 @@ public partial class MainWindow
         }
     }
 
+    private int BookmarkIndex(FrameBookmark mark)
+    {
+        // Different rows can have the same frame and name.
+        for (var i = 0; i < _bookmarks.Count; i++)
+            if (ReferenceEquals(_bookmarks[i], mark))
+                return i;
+
+        return -1;
+    }
+
     private void RemoveBookmark(FrameBookmark mark)
     {
         if (_busy || _gameCommand)
             return;
 
+        var index = BookmarkIndex(mark);
+        if (index < 0)
+            return;
+
         try
         {
-            _bookmarks.Remove(mark);
+            _bookmarks.RemoveAt(index);
             PersistBookmarks();
         }
         catch (Exception ex)
@@ -203,18 +217,17 @@ public partial class MainWindow
 
     public async Task RenameBookmarkAsync(FrameBookmark mark)
     {
-        if (!_bookmarks.Contains(mark))
+        if (BookmarkIndex(mark) < 0)
             return;
 
         var name = await PromptNameAsync("重命名重点", mark.Name);
-        if (name is null || !_bookmarks.Contains(mark))
+        var index = BookmarkIndex(mark);
+        if (name is null || index < 0)
             return;
 
-        var index = _bookmarks.IndexOf(mark);
-        var renamed = mark with { Name = name };
-        _bookmarks[index] = renamed;
+        _bookmarks[index] = mark with { Name = name };
         PersistBookmarks();
-        BookmarkList.SelectedItem = renamed;
+        BookmarkList.SelectedIndex = index;
     }
 
     private void RemoveBookmarkClick(object? s, RoutedEventArgs e)
