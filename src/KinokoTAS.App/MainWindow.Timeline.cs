@@ -26,23 +26,25 @@ public partial class MainWindow
         ValidationLabel.Text = "录制中的时间轴只读，关闭录制后可编辑输入。";
     }
 
-    private void UpdatePlaybackProject()
+    private TasProject ReadPlaybackProject(FileGameSession session)
     {
-        if (_game?.PlaybackSource is not { } path || _timelineSource == path)
-            return;
-
-        var replay = _game.ReadPlaybackSource();
-        if (Timeline.LiveMasks is not null && _savedLive?.Hash != replay.Sha256)
-            _documentUnsaved = true;
-
-        var project = Project is not null && Project.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span)
+        var replay = session.ReadPlaybackSource();
+        return Project is not null && Project.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span)
             ? Project
             : new TasProject(replay, "当前录制.krec");
-        SetPlaybackProject(path, project);
+    }
+
+    private void UpdatePlaybackProject()
+    {
+        if (_game?.PlaybackSource is { } path && _timelineSource != path)
+            SetPlaybackProject(path, ReadPlaybackProject(_game));
     }
 
     private void SetPlaybackProject(string path, TasProject project)
     {
+        if (Timeline.LiveMasks is not null && _savedLive?.Hash != project.Source.Sha256)
+            _documentUnsaved = true;
+
         Project = project;
         _bookmarkFile = BookmarkCache(project.Source);
         _timelineSource = path;

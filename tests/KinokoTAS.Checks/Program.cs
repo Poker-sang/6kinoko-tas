@@ -569,12 +569,21 @@ internal static class Program
                 File.WriteAllBytes(editingSession.PlaybackSource!, Fixture(180, new uint[180]));
 
             editingSession.Progress += ReplaceOnStartup;
-            WaitForUi(window.AttachGameSessionAsync(editingSession));
+            try
+            {
+                WaitForUi(window.AttachGameSessionAsync(editingSession));
+                throw new Exception("replacement attached after its playback source changed");
+            }
+            catch (InvalidDataException)
+            {
+                window.RefreshGameView();
+                Check(!editingSession.IsRunning && ReferenceEquals(window.Project, openedProject) &&
+                      window.Project!.CanRedo, "changed playback cannot replace the project or its redo history");
+            }
+
             editingSession.Progress -= ReplaceOnStartup;
-            window.RefreshGameView();
-            Check(ReferenceEquals(window.Project, openedProject) && window.Project!.CanRedo,
-                "replaced playback cannot discard the current project or its redo history during refresh");
             File.Copy(replayPath, editingSession.PlaybackSource!, true);
+            WaitForUi(window.AttachGameSessionAsync(editingSession));
             window.RefreshGameView();
             window.InsertEmptyFrames(3, 1);
             var blocked = false;

@@ -202,11 +202,15 @@ public partial class MainWindow
     {
         await FinishGameSessionAsync(leavingDocument);
         GameStatus.Text = "启动引擎，等待首帧…";
+        TasProject? playback = null;
         try
         {
             await session.StartAsync();
             if (_selectedSpeed != 1)
                 await session.SetSpeedAsync(_selectedSpeed);
+
+            if (!session.IsLive)
+                playback = ReadPlaybackProject(session);
         }
         catch
         {
@@ -221,7 +225,8 @@ public partial class MainWindow
 
         _recoveries.Clear();
         _preview.Reset();
-        if (session.IsLive)
+        _game = session;
+        if (playback is null)
         {
             _bookmarkLayouts.Clear();
             _openedPath = null;
@@ -231,9 +236,8 @@ public partial class MainWindow
             StartLiveTimeline(session);
         }
         else
-            _timelineSource = null;
+            SetPlaybackProject(session.PlaybackSource!, playback);
 
-        _game = session;
         GameImage.IsVisible = !session.ExternalWindow;
         ExternalHint.IsVisible = session.ExternalWindow;
         EmbeddedOption.IsEnabled = false;
