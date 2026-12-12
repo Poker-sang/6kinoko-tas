@@ -333,6 +333,8 @@ public sealed class FileGameSession : IGameSession
 
             if (PlaybackSpeed != 1)
                 await EngineSpeedAsync(PlaybackSpeed, ct);
+
+            ct.ThrowIfCancellationRequested();
         }
         catch
         {
@@ -632,7 +634,7 @@ public sealed class FileGameSession : IGameSession
         var paused = await PauseAsync(ct);
         if (paused.Frame > target)
         {
-            await StopAsync();
+            await StopAsync(ct);
             await StartAsync(ct);
         }
 
@@ -670,7 +672,7 @@ public sealed class FileGameSession : IGameSession
 
     private async Task SealPausedRecordingAsync(CancellationToken ct)
     {
-        var saved = await StopAsync();
+        var saved = await StopAsync(ct);
         LastRecoveryPath = saved;
         SetPlaybackSource(saved, LoadRecording(saved));
         await StartAsync(ct);
@@ -778,14 +780,16 @@ public sealed class FileGameSession : IGameSession
         return true;
     }
 
-    public async Task<string> StopAsync()
+    public async Task<string> StopAsync(CancellationToken ct = default)
     {
         // Stop shares command.txt with stepping and seeking. Nothing may replace it before exit.
-        if (!await _commands.WaitAsync(TimeSpan.FromSeconds(15)))
+        if (!await _commands.WaitAsync(TimeSpan.FromSeconds(15), ct))
             throw new TimeoutException("上一条引擎命令尚未完成，请取消操作后重试。");
 
         try
         {
+            // Once stop is published, the child must finish writing the recording.
+            ct.ThrowIfCancellationRequested();
             return await StopProcessAsync();
         }
         finally

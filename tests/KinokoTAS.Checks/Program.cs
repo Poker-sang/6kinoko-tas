@@ -1493,6 +1493,27 @@ internal static class Program
         Check(
             captured.Count == 3 && session is { IsRunning: true, IsLive: true } && session.GameProcessId == liveProcess,
             "live snapshot leaves process and mode intact");
+        using var cancelSwitch = new CancellationTokenSource();
+        var snapshotSequence = session.ReadState()!.Sequence;
+        void CancelAtPause(SessionState state)
+        {
+            if (state.Sequence > snapshotSequence && state.Phase == "live-paused")
+                cancelSwitch.Cancel();
+        }
+
+        session.Progress += CancelAtPause;
+        try
+        {
+            await session.SwitchToPlaybackAsync(cancelSwitch.Token);
+            throw new Exception("switch ignored cancellation at pause");
+        }
+        catch (OperationCanceledException) when (cancelSwitch.IsCancellationRequested)
+        {
+            Check(session is { IsRunning: true, IsLive: true, LastRecoveryPath: null } &&
+                  session.GameProcessId == liveProcess, "cancel at pause keeps the live recording open");
+        }
+
+        session.Progress -= CancelAtPause;
         try
         {
             await session.SeekAsync(captured.Count);
