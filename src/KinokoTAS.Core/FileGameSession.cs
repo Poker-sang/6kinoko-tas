@@ -558,6 +558,9 @@ public sealed class FileGameSession : IGameSession
         {
             ct.ThrowIfCancellationRequested();
             var state = ReadState();
+            if (state?.Phase == "finished")
+                throw new IOException("引擎已结束，操作未完成。");
+
             if (state is not null)
                 Progress?.Invoke(state);
 
