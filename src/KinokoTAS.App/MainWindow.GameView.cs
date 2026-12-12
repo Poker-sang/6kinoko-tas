@@ -17,7 +17,7 @@ public partial class MainWindow
         RefreshEditWorkflow();
         RestoreOverwriteButton.IsEnabled = !_gameCommand && !_busy && _game is not null && _recoveries.Count > 0;
         RestartGameButton.IsEnabled = !_gameCommand && !_busy && Project?.InvalidFrom is null &&
-                                      (!_game?.IsRunning ?? Project is not null);
+                                      (!_game?.IsRunning ?? Project?.Source.Count > 0);
         RestartGameButton.Label = "重新启动游戏";
         if (_game is null)
         {

@@ -114,6 +114,9 @@ public sealed class TasProject
 
     public void WriteEditPlan(string path)
     {
+        if (Source.Count == 0)
+            throw new InvalidOperationException("空录制无法应用输入修改。");
+
         if (InvalidFrom is not { } first || first < 0)
             throw new InvalidOperationException("没有待执行的输入修改。");
 

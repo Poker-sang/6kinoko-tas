@@ -175,7 +175,7 @@ public partial class MainWindow
     {
         var pending = Project?.InvalidFrom is not null;
         var available = !_gameCommand && !_busy && _seeking is null;
-        ApplyEditsButton.IsEnabled = pending && available && _game?.IsLive != true;
+        ApplyEditsButton.IsEnabled = pending && available && Project?.Source.Count > 0 && _game?.IsLive != true;
         SaveRecordingButton.Label = pending ? "应用并保存录制" : "保存录制";
         SaveRecordingButton.IsEnabled = available && (Project is not null || _game is not null);
         UndoButton.IsEnabled = available && Project?.CanUndo == true;

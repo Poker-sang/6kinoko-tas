@@ -182,6 +182,22 @@ internal static class Program
                 "project preserves exact source");
             loaded.ExportSource(Path.Combine(output, "export.krec"));
             Check(File.ReadAllBytes(Path.Combine(output, "export.krec")).SequenceEqual(data), "export exact original");
+            var emptyPath = Path.Combine(output, "empty.ktas");
+            new TasProject(Replay.Parse(Fixture(0)), "empty.krec").Save(emptyPath);
+            var empty = TasProject.Load(emptyPath);
+            empty.InsertFrames(0, 1);
+            var emptyPlan = Path.Combine(output, "empty.bin");
+            try
+            {
+                empty.WriteEditPlan(emptyPlan);
+                throw new Exception("empty source generated an invalid engine plan");
+            }
+            catch (InvalidOperationException)
+            {
+                Check(empty.Source.Count == 0 && !File.Exists(emptyPlan),
+                    "empty drafts roundtrip without emitting an unsupported zero-source edit plan");
+            }
+
             var atomic = Path.Combine(output, "atomic.txt");
             File.WriteAllText(atomic, "keep");
             try
@@ -1242,7 +1258,7 @@ internal static class Program
                 count++;
             }
 
-            if (plan is null && source?.Checkpoint(0) > 0 && count >= 2 && fault == "fail-verification")
+            if (fault == "fail-verification" && plan is null && count >= 2 && source?.Checkpoint(0) > 0)
             {
                 AtomicFile.Write(Path.Combine(bridge, "error.txt"), s => s.Write("Injected checkpoint divergence"u8));
                 return 3;
@@ -1387,6 +1403,17 @@ internal static class Program
         var exe = Path.Combine(fake, Path.GetFileName(Environment.ProcessPath!));
         await using var session = new FileGameSession(exe, Path.Combine(output, "protocol-session"), replay, initial,
             new string('a', 64));
+        try
+        {
+            await session.StartAsync(new CancellationToken(true));
+            throw new Exception("startup ignored cancellation");
+        }
+        catch (OperationCanceledException)
+        {
+            Check(!Directory.EnumerateDirectories(session.SessionDirectory, "run-*").Any(),
+                "pre-cancelled startup leaves the original session ready to start");
+        }
+
         string[] variables = ["KINOKO_REPLAY_DETAILS", "KINOKO_MOD_CATALOG", "KINOKO_MOD_STAGE"];
         var original = variables.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         try

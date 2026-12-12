@@ -236,6 +236,7 @@ public sealed class FileGameSession : IGameSession
 
     public async Task RestartAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (IsRunning)
             throw new InvalidOperationException("游戏仍在运行。");
 
@@ -261,8 +262,12 @@ public sealed class FileGameSession : IGameSession
 
     public async Task StartAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (_process is not null)
             throw new InvalidOperationException("会话已启动。");
+
+        if (PlaybackSource is not null && _playbackFrames == 0)
+            throw new InvalidOperationException("空录制无法回放。");
 
         if (HashFile(_executable) != EngineHash)
             throw new IOException("游戏程序发生变化，请重新创建会话。");
@@ -311,6 +316,7 @@ public sealed class FileGameSession : IGameSession
             start.Environment["KINOKO_REPLAY_DETAILS"] = Path.Combine(_run, "replay-details.log");
 
         start.Environment["KINOKO_TRACE"] = "0";
+        ct.ThrowIfCancellationRequested();
         _process = Process.Start(start) ?? throw new IOException("游戏进程启动失败。");
         try
         {
