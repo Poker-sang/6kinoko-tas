@@ -1419,9 +1419,20 @@ internal static class Program
                 "stop waits for the pending command acknowledgement before closing");
         }
 
-        var boundary = await session.TakeoverAsync();
-        Check(boundary == 3 && session.IsLive && session.ReadState()?.Phase == "live-paused",
-            "takeover acknowledges the exact replay prefix");
+        var bridge = Path.Combine(Path.GetDirectoryName(session.BranchPath)!, "bridge");
+        using var cancelTakeover = new CancellationTokenSource();
+        void CancelAfterPublish(SessionState state)
+        {
+            if (File.ReadAllText(Path.Combine(bridge, "command.txt")).Contains(" takeover "))
+                cancelTakeover.Cancel();
+        }
+
+        session.Progress += CancelAfterPublish;
+        var boundary = await session.TakeoverAsync(cancelTakeover.Token);
+        session.Progress -= CancelAfterPublish;
+        Check(cancelTakeover.IsCancellationRequested && boundary == 3 && session.IsLive &&
+              session.ReadState()?.Phase == "live-paused",
+            "cancellation after takeover is sent still acknowledges the exact live prefix");
         var liveProcess = session.GameProcessId;
         var captured = await session.CaptureRecordingAsync();
         Check(
@@ -1461,7 +1472,6 @@ internal static class Program
 
         var actions = new bool[Replay.ActionCount];
         actions[5] = true;
-        var bridge = Path.Combine(Path.GetDirectoryName(session.BranchPath)!, "bridge");
         var inputPath = Path.Combine(bridge, "input.txt");
         var previousInput = File.ReadAllText(inputPath);
         try

@@ -733,8 +733,10 @@ public sealed class FileGameSession : IGameSession
             return _lastCompleted;
 
         await PauseAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        // Once takeover begins, wait for the live boundary so capture uses the correct branch.
         Input(0);
-        var boundary = await SendAsync("takeover", 0, s => s.Phase == "live-paused", ct);
+        var boundary = await SendAsync("takeover", 0, s => s.Phase == "live-paused", CancellationToken.None);
         IsLive = true;
         return boundary.Completed;
     }
