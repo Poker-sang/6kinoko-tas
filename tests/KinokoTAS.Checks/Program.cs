@@ -154,15 +154,16 @@ internal static class Program
             var data = Fixture();
             var replayPath = Path.Combine(output, "synthetic.krec");
             File.WriteAllBytes(replayPath, data);
-            var replay = Replay.Parse(data);
+            var corrupt = (byte[]) data.Clone();
+            var replay = Replay.Parse(corrupt);
             FrameEditingChecks.Run(replay, output);
             Check(replay.Count == 180 && replay.Held(59, 4) == 60 && replay.Released(60, 4),
                 "wire values and releases");
             Check(replay.Clock(60) == 2000 && replay.RandomBefore(60) == 42 && replay.Checkpoint(60) == 1020,
                 "wire diagnostic offsets");
-            var corrupt = (byte[]) data.Clone();
             corrupt[100] ^= 1;
             Reject(corrupt, "corrupt frame rejected");
+            Check(replay.Bytes.Span.SequenceEqual(data), "caller buffer changes cannot alter a parsed replay");
             Reject(data[..^1], "truncation rejected");
             Reject([.. data, 0], "trailing bytes rejected");
             corrupt = (byte[]) data.Clone();

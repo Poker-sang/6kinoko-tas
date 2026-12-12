@@ -10,6 +10,7 @@ namespace KinokoTAS.Core;
 public sealed class Replay
 {
     public const int HeaderSize = 80, RecordSize = 208, MaxFrames = 1_000_000, ActionCount = 19;
+    internal const int MaxLength = HeaderSize + RecordSize * MaxFrames + 17;
 
     public static readonly string[] Actions =
     [
@@ -38,9 +39,12 @@ public sealed class Replay
         Identity = identity;
     }
 
-    public static Replay Parse(byte[] input)
+    public static Replay Parse(byte[] input) => Parse(input, copy: true);
+
+    // Only the file and package readers own their input buffer exclusively.
+    internal static Replay Parse(byte[] input, bool copy)
     {
-        if (input.Length < 97 || input.Length > HeaderSize + (long) RecordSize * MaxFrames + 17)
+        if (input.Length is < 97 or > MaxLength)
             throw new InvalidDataException("录制长度无效或超出限制。");
 
         var b = input.AsSpan();
@@ -79,19 +83,22 @@ public sealed class Replay
         if (input.Length - at != 17 || b[at] != 0 || U64(b[(at + 1)..]) != (ulong) count || U64(b[(at + 9)..]) != chain)
             throw new InvalidDataException("录制尾部不完整、校验错误或有多余数据。");
 
-        return new Replay((byte[]) input.Clone(), count, identity);
+        return new Replay(copy ? (byte[]) input.Clone() : input, count, identity);
     }
 
     public static Replay Load(string path)
     {
-        if (RecordingPackage.IsPackage(path))
-            return RecordingPackage.Load(path).Replay;
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (RecordingPackage.IsPackage(stream))
+            return RecordingPackage.Load(stream).Replay;
 
-        var info = new FileInfo(path);
-        if (info.Length > HeaderSize + (long) RecordSize * MaxFrames + 17)
+        var length = stream.Length;
+        if (length > MaxLength)
             throw new InvalidDataException("录制超过大小限制。");
 
-        return Parse(File.ReadAllBytes(path));
+        var input = new byte[(int) length];
+        stream.ReadExactly(input);
+        return Parse(input, copy: false);
     }
 
     private ReadOnlySpan<byte> Payload(int frame)

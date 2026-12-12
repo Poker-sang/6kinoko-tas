@@ -10,11 +10,11 @@ namespace KinokoTAS.Core;
 
 public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, Dictionary<string, byte[]> Initial)
 {
-    private const long ReplayLimit = Replay.HeaderSize + (long) Replay.RecordSize * Replay.MaxFrames + 17;
     private const int ManifestLimit = 1024 * 1024;
     private const int MaxInitialFiles = 128;
     private const int InitialFileLimit = 16 * 1024 * 1024;
     private const int InitialLimit = 64 * 1024 * 1024;
+    internal const int EmbeddedLimit = Replay.MaxLength + InitialLimit + ManifestLimit;
 
     private static string Hash(ReadOnlyMemory<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes.Span));
 
@@ -27,14 +27,34 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
 
     public static bool IsPackage(string path)
     {
-        using var s = File.OpenRead(path);
-        return s.ReadByte() == 80 && s.ReadByte() == 75;
+        using var stream = File.OpenRead(path);
+        return IsPackage(stream);
+    }
+
+    internal static bool IsPackage(FileStream stream)
+    {
+        var package = stream.ReadByte() == 'P' && stream.ReadByte() == 'K';
+        stream.Position = 0;
+        return package;
     }
 
     public static RecordingPackage Load(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return Load(stream);
+    }
+
+    internal static byte[] ReadEntry(ZipArchiveEntry entry, long limit)
+    {
+        if (entry.Length > limit)
+            throw new InvalidDataException("录制包内容超过限制。");
+
+        using var stream = entry.Open();
+        var bytes = new byte[(int) entry.Length];
+        if (stream.ReadAtLeast(bytes, bytes.Length, false) != bytes.Length || stream.ReadByte() != -1)
+            throw new InvalidDataException("录制包条目长度不符。");
+
+        return bytes;
     }
 
     public static RecordingPackage Load(Stream stream)
@@ -44,23 +64,10 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
             zip.Entries.Select(e => e.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != zip.Entries.Count)
             throw new InvalidDataException("录制包条目无效或重复。");
 
-        byte[] Read(ZipArchiveEntry entry, long limit)
-        {
-            if (entry.Length > limit)
-                throw new InvalidDataException("录制包内容超过限制。");
-
-            using var stream = entry.Open();
-            var bytes = new byte[(int) entry.Length];
-            if (stream.ReadAtLeast(bytes, bytes.Length, false) != bytes.Length || stream.ReadByte() != -1)
-                throw new InvalidDataException("录制包条目长度不符。");
-
-            return bytes;
-        }
-
         var metadata = zip.GetEntry("recording.json") ?? throw new InvalidDataException("缺少录制包清单。");
-        var manifest =
-            JsonSerializer.Deserialize(Read(metadata, ManifestLimit), RecordingJsonContext.Default.RecordingManifest) ??
-            throw new InvalidDataException("无效清单。");
+        var json = ReadEntry(metadata, ManifestLimit);
+        var manifest = JsonSerializer.Deserialize(json, RecordingJsonContext.Default.RecordingManifest)
+                       ?? throw new InvalidDataException("无效清单。");
         if (manifest.Version != 1 || manifest.Sha256 is null || manifest.Bookmarks is null ||
             manifest.Sha256.Count != zip.Entries.Count - 1)
             throw new InvalidDataException("不支持的录制包版本或清单。");
@@ -78,7 +85,7 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
                               !SaveName(entry.FullName[8..])))
                 throw new InvalidDataException("录制包包含无效路径。");
 
-            var bytes = Read(entry, isReplay ? ReplayLimit : Math.Min(InitialFileLimit, InitialLimit - total));
+            var bytes = ReadEntry(entry, isReplay ? Replay.MaxLength : Math.Min(InitialFileLimit, InitialLimit - total));
             if (!manifest.Sha256.TryGetValue(entry.FullName, out var hash) || Hash(bytes) != hash)
                 throw new InvalidDataException("录制包文件校验失败。");
 
@@ -91,7 +98,7 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
             }
         }
 
-        var replay = Replay.Parse(raw ?? throw new InvalidDataException("缺少回放数据。"));
+        var replay = Replay.Parse(raw ?? throw new InvalidDataException("缺少回放数据。"), copy: false);
         if (manifest.Bookmarks.Any(m =>
                 m is null || m.Frame < 0 || m.Frame >= replay.Count || string.IsNullOrWhiteSpace(m.Name)))
             throw new InvalidDataException("无效书签。");

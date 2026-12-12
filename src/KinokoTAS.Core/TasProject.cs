@@ -341,13 +341,8 @@ public sealed class TasProject
 
         var raw = zip.GetEntry("source.krec") ?? throw new InvalidDataException("缺少原始录制。");
         var json = zip.GetEntry("project.json") ?? throw new InvalidDataException("缺少项目清单。");
-        if (raw.Length > Replay.HeaderSize + (long) Replay.RecordSize * Replay.MaxFrames + 65 * 1024 * 1024 ||
-            json.Length > ManifestLimit)
+        if (json.Length > ManifestLimit)
             throw new InvalidDataException("项目超过大小限制。");
-
-        using var memory = new MemoryStream();
-        using (var stream = raw.Open())
-            stream.CopyTo(memory);
 
         using var metadata = json.Open();
         var manifest = JsonSerializer.Deserialize(metadata, RecordingJsonContext.Default.ProjectManifest) ??
@@ -355,7 +350,7 @@ public sealed class TasProject
         if (manifest.Version != 3 || manifest.Edits is null || string.IsNullOrWhiteSpace(manifest.SourceName))
             throw new InvalidDataException("请使用包含初始存档的新版 .ktas 草稿。");
 
-        memory.Position = 0;
+        using var memory = new MemoryStream(RecordingPackage.ReadEntry(raw, RecordingPackage.EmbeddedLimit), false);
         var package = RecordingPackage.Load(memory);
         var replay = package.Replay;
         if (manifest.Frames is not { } frames || frames.Length is 0 && replay.Count > 0 ||
