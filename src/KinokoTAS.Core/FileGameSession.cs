@@ -589,19 +589,26 @@ public sealed class FileGameSession : IGameSession
     public async Task<GameState> PauseAsync(CancellationToken ct) =>
         State(await SendAsync("pause", 0, s => s.Phase.EndsWith("paused"), ct), _identity);
 
+    private static void RequireFrameCapacity(long completed)
+    {
+        if (completed >= Replay.MaxFrames)
+            throw new InvalidOperationException($"录制已达到 {Replay.MaxFrames:N0} 帧上限。");
+    }
+
     public async Task<GameState> StepAsync(IReadOnlyList<bool> actions, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (actions.Count != 19)
-            throw new ArgumentException("19 actions required");
+        if (actions.Count != Replay.ActionCount)
+            throw new ArgumentException($"{Replay.ActionCount} actions required");
 
         uint mask = 0;
-        for (var i = 0; i < 19; i++)
+        for (var i = 0; i < Replay.ActionCount; i++)
             if (actions[i])
                 mask |= 1u << i;
 
         Input(mask);
         var paused = await PauseAsync(ct);
+        RequireFrameCapacity(paused.Frame);
         if (!IsLive && paused.Frame >= PlaybackFrames)
             throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
 
@@ -635,8 +642,13 @@ public sealed class FileGameSession : IGameSession
 
     public async Task<GameState> ResumeAsync(double speed, CancellationToken ct)
     {
-        if (!IsLive && ReadState() is { } current && current.Completed >= current.Total)
-            throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
+        ct.ThrowIfCancellationRequested();
+        if (ReadState() is { } current)
+        {
+            RequireFrameCapacity(current.Completed);
+            if (!IsLive && current.Completed >= current.Total)
+                throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
+        }
 
         await SetSpeedAsync(speed, ct);
         // The last frame can finish before the first poll sees the playing state.
@@ -736,8 +748,9 @@ public sealed class FileGameSession : IGameSession
         if (IsLive)
             return _lastCompleted;
 
-        await PauseAsync(ct);
+        var paused = await PauseAsync(ct);
         ct.ThrowIfCancellationRequested();
+        RequireFrameCapacity(paused.Frame);
         // Once takeover begins, wait for the live boundary so capture uses the correct branch.
         Input(0);
         var boundary = await SendAsync("takeover", 0, s => s.Phase == "live-paused", CancellationToken.None);
