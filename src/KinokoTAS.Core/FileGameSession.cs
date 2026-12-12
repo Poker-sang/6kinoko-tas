@@ -428,6 +428,10 @@ public sealed class FileGameSession : IGameSession
                 !long.TryParse(words[3], out var total) || total is < 0 or > Replay.MaxFrames)
                 return null;
 
+            // The engine publishes failure independently when it cannot write error.txt.
+            if (words[4] == "failed")
+                throw new InvalidDataException("引擎运行失败，未收到错误详情。");
+
             _lastCompleted = completed;
             return new(sequence, completed, total, words[4]);
         }

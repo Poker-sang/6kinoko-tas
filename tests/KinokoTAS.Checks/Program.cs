@@ -1589,6 +1589,18 @@ internal static class Program
             "preview skips the displayed frame but accepts an earlier frame after rewinding");
         File.WriteAllText(Path.Combine(bridge, "state.txt"), "KTAS1 15 18446744073709551615 0 live-paused\n");
         Check(session.ReadState() is null, "unrepresentable engine progress is ignored");
+        File.WriteAllText(Path.Combine(bridge, "state.txt"), "KTAS1 16 4 0 failed\n");
+        try
+        {
+            _ = session.ReadState();
+            throw new Exception("failed state accepted as progress without error.txt");
+        }
+        catch (InvalidDataException)
+        {
+            Check((await session.CaptureRecordingAsync()).Count == 4,
+                "failed state reports the error without blocking recovery of a closed branch");
+        }
+
         var closedPath = session.BranchPath;
         using var cancelRestart = new CancellationTokenSource();
         void CancelRestart(SessionState state) => cancelRestart.Cancel();

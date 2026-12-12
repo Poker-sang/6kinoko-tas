@@ -69,7 +69,6 @@ public partial class MainWindow
                 "live" => "正在录制",
                 "playing" => "正在回放",
                 "finished" => "已结束",
-                "failed" => "运行失败",
                 _ => "正在启动"
             };
             EngineLabel.Text = $"{phase} · 已完成 {state.Completed} 帧";
