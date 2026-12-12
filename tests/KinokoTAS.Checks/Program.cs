@@ -1100,21 +1100,23 @@ internal static class Program
                 uint value = 0;
                 if (plan is not null)
                     value = plan[count];
-
                 else if (!live && source is not null)
-                    for (var a = 0; a < 19; a++)
+                {
+                    for (var a = 0; a < Replay.ActionCount; a++)
                         if (source.Held((int) count, a) > 0)
                             value |= 1u << a;
-
-                        else
-                            try
-                            {
-                                var input = File.ReadAllText(Path.Combine(bridge, "input.txt")).Split(' ');
-                                value = uint.Parse(input[1]);
-                            }
-                            catch (IOException)
-                            {
-                            }
+                }
+                else
+                {
+                    try
+                    {
+                        var input = File.ReadAllText(Path.Combine(bridge, "input.txt")).Split(' ');
+                        value = uint.Parse(input[1]);
+                    }
+                    catch (IOException)
+                    {
+                    }
+                }
 
                 recorded.Add(value);
                 count++;
@@ -1318,10 +1320,14 @@ internal static class Program
                 "out-of-range seek does not seal a live recording");
         }
 
-        await session.StepAsync(new bool[19], CancellationToken.None);
+        var actions = new bool[Replay.ActionCount];
+        actions[5] = true;
+        await session.StepAsync(actions, CancellationToken.None);
         Check(session.ReadState()?.Completed == 4, "single frame acknowledgment");
-        Check((await session.CaptureRecordingAsync()).Count == 4 && session.GameProcessId == liveProcess,
-            "recording continues after repeated save snapshot");
+        var continued = await session.CaptureRecordingAsync();
+        Check(continued.Count == 4 && session.GameProcessId == liveProcess && continued.Held(2, 4) == 3 &&
+              continued.Released(3, 4) && continued.Held(3, 5) == 1,
+            "repeated snapshot preserves the playback prefix and the first live input after takeover");
         var stateFile = Directory.GetFiles(session.SessionDirectory, "state.txt", SearchOption.AllDirectories)
             .OrderBy(File.GetLastWriteTimeUtc).Last();
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(stateFile)!, "command.txt"), "999 stop 0\n");
