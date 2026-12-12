@@ -132,6 +132,9 @@ internal static class Program
     {
         if (args.Contains("-pixel_format"))
         {
+            if (Environment.GetEnvironmentVariable("FFREPORT") is not null)
+                throw new InvalidOperationException("FFmpeg inherited a report path.");
+
             using var input = Console.OpenStandardInput();
             using var output = File.Create(args[^1]);
             input.CopyTo(output);
@@ -1322,19 +1325,25 @@ internal static class Program
         var failed = Path.Combine(output, "encoder-fail.mp4");
         File.WriteAllText(failed, "keep");
         var rejected = false;
+        var report = Environment.GetEnvironmentVariable("FFREPORT");
         try
         {
+            Environment.SetEnvironmentVariable("FFREPORT", "file=encoder-fail.mp4");
             await VideoExporter.ExportAsync(Session("failed-video-session"), exe, failed, 0, 1);
         }
         catch (IOException)
         {
             rejected = true;
         }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FFREPORT", report);
+        }
 
         Check(
             rejected && File.ReadAllText(failed) == "keep" && File
                 .ReadAllText(Path.Combine(output, "failed-video-session", "ffmpeg.log")).Contains("injected"),
-            "encoder failure preserves destination and diagnostic");
+            "encoder ignores inherited report paths and preserves destination and diagnostic on failure");
 
         await using var blocked = Session("blocked-video-log");
         Directory.CreateDirectory(Path.Combine(blocked.SessionDirectory, "ffmpeg.log"));

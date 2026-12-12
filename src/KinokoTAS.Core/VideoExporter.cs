@@ -56,6 +56,8 @@ public static class VideoExporter
                 RedirectStandardInput = true,
                 RedirectStandardError = true
             };
+            // FFmpeg opens an inherited report path for writing, even if it is the source recording.
+            _ = start.Environment.Remove("FFREPORT");
             foreach (var arg in new[]
                      {
                          "-hide_banner", "-loglevel", "error", "-nostats", "-f", "rawvideo", "-pixel_format",
