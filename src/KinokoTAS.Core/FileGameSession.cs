@@ -458,6 +458,9 @@ public sealed class FileGameSession : IGameSession
         await _commands.WaitAsync(ct);
         try
         {
+            if (!IsRunning)
+                throw new IOException("游戏已退出，请查看会话日志。");
+
             var id = PublishCommand(verb, arg);
             return await WaitAsync(s => s.Sequence == id && predicate(s), TimeSpan.FromMinutes(30), ct);
         }
@@ -688,6 +691,22 @@ public sealed class FileGameSession : IGameSession
     }
 
     public async Task<string> StopAsync()
+    {
+        // Stop shares command.txt with stepping and seeking. Nothing may replace it before exit.
+        if (!await _commands.WaitAsync(TimeSpan.FromSeconds(15)))
+            throw new TimeoutException("上一条引擎命令尚未完成，请取消操作后重试。");
+
+        try
+        {
+            return await StopProcessAsync();
+        }
+        finally
+        {
+            _commands.Release();
+        }
+    }
+
+    private async Task<string> StopProcessAsync()
     {
         if (_process is null)
             return BranchPath;

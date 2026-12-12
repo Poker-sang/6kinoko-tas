@@ -731,16 +731,18 @@ internal static class Program
             // Shortcuts are routed through the preview, while text undo remains local.
             var panel = window.FindControl<Border>("GamePanel")!;
             panel.Focus();
+            var nextFrame = timeline.Playhead + 1;
             window.KeyPress(Key.F10, RawInputModifiers.None, PhysicalKey.F10, null);
             var keyDeadline = DateTime.UtcNow.AddSeconds(5);
-            while (window.FindControl<TimelineControl>("Timeline")!.Playhead < 1 && DateTime.UtcNow < keyDeadline)
+            var playButton = window.FindControl<Control>("PlayGameButton")!;
+            while ((timeline.Playhead < nextFrame || !playButton.IsEnabled) && DateTime.UtcNow < keyDeadline)
             {
                 Dispatcher.UIThread.RunJobs();
                 window.RefreshGameView();
                 Thread.Sleep(5);
             }
 
-            Check(window.FindControl<TimelineControl>("Timeline")!.Playhead == 1, "F10 steps once with preview focus");
+            Check(timeline.Playhead == nextFrame && playButton.IsEnabled, "F10 steps once with preview focus");
             window.KeyRelease(Key.F10, RawInputModifiers.None, PhysicalKey.F10, null);
             WaitForUi(window.StopGameSessionAsync());
             window.Project!.SetRange(0, 0, 4, false);
@@ -1328,6 +1330,10 @@ internal static class Program
             Check(
                 File.ReadAllLines(history).TakeLast(2).SequenceEqual(["400", "50"]) &&
                 legacy.ReadState()!.Completed == 11, "older engine uses 4x fallback and restores speed");
+            var pendingPause = legacy.PauseAsync(CancellationToken.None);
+            await Task.WhenAll(pendingPause, legacy.StopAsync());
+            Check(pendingPause.Result.Frame == 11 && !legacy.IsRunning,
+                "stop waits for the pending command acknowledgement before closing");
         }
 
         await session.TakeoverAsync();
