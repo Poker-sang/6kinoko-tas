@@ -30,6 +30,8 @@ public sealed record SessionMetadata(
 public sealed class FileGameSession : IGameSession
 {
     private readonly string _executable, _root, _identity;
+    private string? _playbackHash;
+    private int _playbackFrames;
     private TasProject? _editPlan;
 
     public double PlaybackSpeed { get; private set; } = 1;
@@ -86,7 +88,29 @@ public sealed class FileGameSession : IGameSession
     public static string HashFile(string path)
     {
         using var s = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant();
+        return Convert.ToHexStringLower(SHA256.HashData(s));
+    }
+
+    private void SetPlaybackSource(string path, Replay replay)
+    {
+        if (replay.Identity != _identity)
+            throw new InvalidDataException("录制身份不一致。");
+
+        PlaybackSource = path;
+        _playbackHash = Convert.ToHexStringLower(SHA256.HashData(replay.Bytes.Span));
+        _playbackFrames = replay.Count;
+    }
+
+    private void VerifyPlaybackSource(Replay? loaded = null)
+    {
+        if (PlaybackSource is null)
+            return;
+
+        var hash = loaded is null
+            ? HashFile(PlaybackSource)
+            : Convert.ToHexStringLower(SHA256.HashData(loaded.Bytes.Span));
+        if (hash != _playbackHash)
+            throw new InvalidDataException("会话回放文件已更改，请重新打开录制。");
     }
 
     public FileGameSession(string exe, string sessionRoot, string? replayPath, string initialDirectory,
@@ -118,10 +142,10 @@ public sealed class FileGameSession : IGameSession
 
         if (replayPath is not null)
         {
-            PlaybackSource = Path.Combine(_root, "source.krec");
-            AtomicFile.Write(PlaybackSource, s => s.Write(Replay.Load(replayPath).Bytes.Span));
-            if (Replay.Load(PlaybackSource).Identity != _identity)
-                throw new InvalidDataException("录制身份不一致。");
+            var replay = Replay.Load(replayPath);
+            var source = Path.Combine(_root, "source.krec");
+            SetPlaybackSource(source, replay);
+            AtomicFile.Write(source, s => s.Write(replay.Bytes.Span));
         }
 
         var files = Directory.GetFiles(Path.Combine(_root, "initial")).Order()
@@ -205,15 +229,14 @@ public sealed class FileGameSession : IGameSession
         if (IsLive)
         {
             var recorded = Replay.Load(BranchPath); // Never resume a truncated or corrupt recording as valid.
-            PlaybackSource = BranchPath;
+            SetPlaybackSource(BranchPath, recorded);
             LastRecoveryPath = BranchPath;
             target = recorded.Count;
         }
 
-        var replay = PlaybackSource is not null ? Replay.Load(PlaybackSource) : null;
         await StartAsync(ct);
-        if (replay?.Count > 0)
-            await SeekAsync(Math.Clamp(target - 1, 0, replay.Count - 1), ct);
+        if (_playbackFrames > 0)
+            await SeekAsync(Math.Clamp(target - 1, 0, _playbackFrames - 1), ct);
     }
 
     public async Task StartAsync(CancellationToken ct = default)
@@ -224,6 +247,7 @@ public sealed class FileGameSession : IGameSession
         if (HashFile(_executable) != EngineHash)
             throw new IOException("游戏程序发生变化，请重新创建会话。");
 
+        VerifyPlaybackSource();
         _run = Path.Combine(_root,
             "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N")[..6]);
         _bridge = Path.Combine(_run, "bridge");
@@ -570,10 +594,10 @@ public sealed class FileGameSession : IGameSession
             throw new InvalidOperationException("尚无录制内容。");
 
         var target = frame + 1;
-        var replay = Replay.Load(PlaybackSource);
-        if (target > replay.Count)
+        if (target > _playbackFrames)
             throw new ArgumentOutOfRangeException(nameof(frame));
 
+        VerifyPlaybackSource();
         var paused = await PauseAsync(ct);
         if (paused.Frame > target)
         {
@@ -617,7 +641,7 @@ public sealed class FileGameSession : IGameSession
     {
         var saved = await StopAsync();
         LastRecoveryPath = saved;
-        PlaybackSource = saved;
+        SetPlaybackSource(saved, Replay.Load(saved));
         await StartAsync(ct);
     }
 
@@ -651,12 +675,18 @@ public sealed class FileGameSession : IGameSession
 
     public async Task<Replay> CaptureRecordingAsync(CancellationToken ct = default)
     {
-        if (!IsRunning)
-            return Replay.Load(CurrentRecordingPath);
+        if (IsRunning)
+            await PauseAsync(ct);
 
-        await PauseAsync(ct);
         if (!IsLive)
-            return Replay.Load(PlaybackSource ?? throw new InvalidOperationException("尚无录制来源。"));
+        {
+            var source = Replay.Load(PlaybackSource ?? throw new InvalidOperationException("尚无录制来源。"));
+            VerifyPlaybackSource(source);
+            return source;
+        }
+
+        if (!IsRunning)
+            return Replay.Load(BranchPath);
 
         if (!Supports("snapshot-v1"))
             throw new NotSupportedException("此游戏版本不支持保持进程保存，请更换新版游戏程序。");

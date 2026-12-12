@@ -1472,6 +1472,25 @@ internal static class Program
 
         var branch = await session.StopAsync();
         Check(Replay.Load(branch).Count == 4, "branch finalized before load");
+        var playback = session.PlaybackSource!;
+        File.Move(playback, playback + ".retained");
+        File.WriteAllBytes(playback, Fixture(4));
+        foreach (var operation in new Func<Task>[] { () => session.CaptureRecordingAsync(), () => session.RestartAsync() })
+        {
+            try
+            {
+                await operation();
+                throw new Exception("replaced playback with the same identity and length was accepted");
+            }
+            catch (InvalidDataException)
+            {
+            }
+        }
+
+        File.Move(playback + ".retained", playback, true);
+        Check(!session.IsRunning && (await session.CaptureRecordingAsync()).Held(3, 5) == 1,
+            "capture and restart reject a replaced playback and accept the restored source");
+
         Check(File.ReadAllText(Path.Combine(initial, "marisaA.dat")) == "original", "initial save untouched");
         await using var editSession = new FileGameSession(exe, Path.Combine(output, "edit-session"), replay, initial,
             new string('a', 64));
