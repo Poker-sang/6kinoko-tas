@@ -149,7 +149,8 @@ public sealed class TasProject
         if (first < 0 || last < first || last >= FrameCount || (uint) action >= Replay.ActionCount)
             throw new ArgumentOutOfRangeException(nameof(first));
 
-        var changes = new List<(int Frame, uint Before, uint After)>();
+        List<(int Frame, uint Before, uint After)>? changes = null;
+        var changed = false;
         var bit = 1u << action;
         for (var frame = first; frame <= last; frame++)
         {
@@ -157,24 +158,28 @@ public sealed class TasProject
             if (before == after)
                 continue;
 
-            _paintingBefore?.TryAdd(frame, before);
+            if (_paintingBefore is not null)
+                _ = _paintingBefore.TryAdd(frame, before);
+            else
+                (changes ??= []).Add((frame, before, after));
 
-            changes.Add((frame, before, after));
             SetMask(frame, after);
+            changed = true;
         }
 
-        if (changes.Count == 0)
-            return;
+        if (changes is not null)
+            RememberMasks(changes);
 
-        if (_paintingBefore is null)
-            Remember(forward =>
-            {
-                foreach (var change in changes)
-                    SetMask(change.Frame, forward ? change.After : change.Before);
-            });
-
-        Changed?.Invoke();
+        if (changed)
+            Changed?.Invoke();
     }
+
+    private void RememberMasks(IReadOnlyList<(int Frame, uint Before, uint After)> changes) =>
+        Remember(forward =>
+        {
+            foreach (var change in changes)
+                SetMask(change.Frame, forward ? change.After : change.Before);
+        });
 
     private void Remember(Action<bool> change)
     {
@@ -199,11 +204,7 @@ public sealed class TasProject
         var changes = original.Select(entry => (Frame: entry.Key, Before: entry.Value, After: Mask(entry.Key)))
             .Where(change => change.Before != change.After).ToArray();
         if (changes.Length > 0)
-            Remember(forward =>
-            {
-                foreach (var change in changes)
-                    SetMask(change.Frame, forward ? change.After : change.Before);
-            });
+            RememberMasks(changes);
 
         Changed?.Invoke();
     }

@@ -31,8 +31,12 @@ internal static class FrameEditingChecks
         project.Undo();
         Check(Enumerable.Range(0, project.FrameCount).Select(project.Mask).SequenceEqual(before),
             "overlapping drag painting undoes as one complete stroke");
+        project.BeginPaint();
+        project.SetRange(2, 7, 5, true);
+        project.SetRange(2, 7, 5, false);
+        project.EndPaint();
         project.Redo();
-        Check(project.Down(2, 5) && project.Down(7, 5), "drag stroke redo restores full span");
+        Check(project.Down(2, 5) && project.Down(7, 5), "a cancelled-out stroke keeps the previous redo span");
         project.Undo();
         project.DeleteFrames(3, 4);
         Check(project.FrameCount == 178, "delete changes draft length");
