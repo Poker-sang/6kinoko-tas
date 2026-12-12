@@ -155,9 +155,13 @@ public partial class MainWindow
             throw new InvalidDataException("草稿必须使用 .ktas 扩展名。");
 
         path = RecordingOutputPath(path);
-        var initial = await InitialDirectory();
-        if (initial is null)
-            return;
+        string? initial = null;
+        if (_game is not null || Project.EmbeddedRecording is null)
+        {
+            initial = await InitialDirectory();
+            if (initial is null)
+                return;
+        }
 
         Project.Save(path, initial, _bookmarks, _game?.InitialSnapshot);
         StatusLabel.Text = "编辑草稿已导出（含初始存档和重点）：" + path + "；录制仍需用 Ctrl+S 保存为 .krec。";
@@ -262,12 +266,21 @@ public partial class MainWindow
             await ApplyEditsAsync();
 
         var replay = _game is not null ? await _game.CaptureRecordingAsync() : Project!.Source;
-        var initial = await InitialDirectory();
-        if (initial is null)
-            return;
+        var bookmarks = _bookmarks.Where(m => m.Frame < replay.Count);
+        if (_game is null && Project?.EmbeddedRecording is { } embedded)
+        {
+            var package = embedded with { Bookmarks = [.. bookmarks] };
+            AtomicFile.Write(output, package.WriteTo);
+        }
+        else
+        {
+            var initial = await InitialDirectory();
+            if (initial is null)
+                return;
 
-        RecordingPackage.Save(output, replay, initial, _bookmarks.Where(m => m.Frame < replay.Count),
-            _game?.InitialSnapshot);
+            RecordingPackage.Save(output, replay, initial, bookmarks, _game?.InitialSnapshot);
+        }
+
         RecordingSavePath = output;
         _documentUnsaved = false;
         _saveRevision++;
