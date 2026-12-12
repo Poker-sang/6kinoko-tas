@@ -75,7 +75,7 @@ public sealed class RecordingWorkspace(string rootDirectory)
 
     public static void VerifyInitial(string initial, Replay replay, string? executable = null, string? snapshot = null)
     {
-        if (Directory.GetParent(initial) is not { } root)
+        if (new DirectoryInfo(initial).Parent is not { } root)
             return;
 
         void VerifyFiles(IEnumerable<InitialFile> files)

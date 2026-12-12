@@ -42,20 +42,21 @@ internal static class WorkspaceChecks
         var manifest = Path.Combine(root, "session.json");
         File.WriteAllText(manifest, JsonSerializer.Serialize(metadata with { Identity = new string('b', 64) },
             RecordingJsonContext.Default.SessionMetadata));
-        check(PlaybackRejected(), "workspace rejects a different session identity even when all initial files match");
+        check(PlaybackRejected(saves), "workspace rejects a different session identity even when all initial files match");
         File.WriteAllText(manifest, JsonSerializer.Serialize(metadata, RecordingJsonContext.Default.SessionMetadata));
         RecordingWorkspace.VerifyInitial(saves, replay, engine);
         File.WriteAllText(save, "after");
-        check(PlaybackRejected(), "workspace rejects altered initial save before launching game");
+        check(PlaybackRejected(saves) && PlaybackRejected(saves + Path.DirectorySeparatorChar),
+            "workspace rejects altered initial saves with or without a trailing directory separator");
         File.WriteAllText(save, "before");
         File.WriteAllText(Path.Combine(saves, "extra.dat"), "unlisted");
-        check(PlaybackRejected(), "workspace rejects an unlisted initial save added after verification");
+        check(PlaybackRejected(saves), "workspace rejects an unlisted initial save added after verification");
 
-        bool PlaybackRejected()
+        bool PlaybackRejected(string directory)
         {
             try
             {
-                _ = workspace.CreatePlaybackSession(engine, new(replay, "source.krec"), saves, false);
+                _ = workspace.CreatePlaybackSession(engine, new(replay, "source.krec"), directory, false);
                 return false;
             }
             catch (InvalidDataException)
