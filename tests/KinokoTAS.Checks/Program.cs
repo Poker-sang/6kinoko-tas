@@ -1450,13 +1450,25 @@ internal static class Program
 
         var actions = new bool[Replay.ActionCount];
         actions[5] = true;
+        var bridge = Path.Combine(Path.GetDirectoryName(session.BranchPath)!, "bridge");
+        var inputPath = Path.Combine(bridge, "input.txt");
+        var previousInput = File.ReadAllText(inputPath);
+        try
+        {
+            await session.StepAsync(actions, new CancellationToken(true));
+            throw new Exception("cancelled step changed live input");
+        }
+        catch (OperationCanceledException)
+        {
+            Check(File.ReadAllText(inputPath) == previousInput, "a cancelled step leaves the input mailbox unchanged");
+        }
+
         await session.StepAsync(actions, CancellationToken.None);
         Check(session.ReadState()?.Completed == 4, "single frame acknowledgment");
         var continued = await session.CaptureRecordingAsync();
         Check(continued.Count == 4 && session.GameProcessId == liveProcess && continued.Held(2, 4) == 3 &&
               continued.Released(3, 4) && continued.Held(3, 5) == 1,
             "repeated snapshot preserves the playback prefix and the first live input after takeover");
-        var bridge = Path.Combine(Path.GetDirectoryName(session.BranchPath)!, "bridge");
         File.WriteAllText(Path.Combine(bridge, "command.txt"), "999 stop 0\n");
         var exitDeadline = Environment.TickCount64 + 10_000;
         while (session.IsRunning && Environment.TickCount64 < exitDeadline)

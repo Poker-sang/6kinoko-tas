@@ -212,6 +212,7 @@ public sealed class FileGameSession : IGameSession
     public async Task<FileGameSession> ResimulateAsync(TasProject project, IReadOnlyList<FrameBookmark> bookmarks,
         IProgress<SimulationProgress>? progress, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (project.InvalidFrom is null)
             throw new InvalidOperationException("没有待执行的输入修改。");
 
@@ -224,6 +225,7 @@ public sealed class FileGameSession : IGameSession
         if (IsRunning)
             await PauseAsync(ct);
 
+        ct.ThrowIfCancellationRequested();
         var draft = Path.Combine(_root, "edit-" + Guid.NewGuid().ToString("N") + ".ktas");
         project.Save(draft, Path.Combine(_root, "initial"), bookmarks);
         var frozen = TasProject.Load(draft);
@@ -585,6 +587,7 @@ public sealed class FileGameSession : IGameSession
 
     public async Task<GameState> StepAsync(IReadOnlyList<bool> actions, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (actions.Count != 19)
             throw new ArgumentException("19 actions required");
 
@@ -619,6 +622,7 @@ public sealed class FileGameSession : IGameSession
 
     public async Task SetSpeedAsync(double speed, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (speed != 1 || Supports("pacing-v1"))
             await EngineSpeedAsync(speed, ct);
 
@@ -740,6 +744,7 @@ public sealed class FileGameSession : IGameSession
         if (IsRunning)
             await PauseAsync(ct);
 
+        ct.ThrowIfCancellationRequested();
         if (!IsLive)
         {
             var source = LoadRecording(PlaybackSource ?? throw new InvalidOperationException("尚无录制来源。"));
