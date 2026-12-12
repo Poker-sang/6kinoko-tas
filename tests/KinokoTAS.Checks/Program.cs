@@ -1017,14 +1017,17 @@ internal static class Program
                 .GetFiles(shortcutSession.SessionDirectory, "state.txt", SearchOption.AllDirectories).Single();
             shortcutBridge = Path.GetDirectoryName(shortcutBridge)!;
             File.WriteAllText(Path.Combine(shortcutBridge, "shortcut-1.txt"), "KTASKEY1 1 toggle-recording\n");
+            var secondRequest = Path.Combine(shortcutBridge, "shortcut-2.txt");
+            File.WriteAllText(secondRequest, "KTASKEY1 20 toggle-recording\n");
             WaitForUi(shortcutWindow.ProcessGameRequestsAsync());
             Check(shortcutSession.IsLive && shortcutSession.ReadState()?.Phase == "live",
-                "game F8 request invokes editor takeover and resumes recording");
+                "game F8 takes over and resumes recording even when a later request is invalid");
             Check(!File.Exists(Path.Combine(shortcutBridge, "shortcut-1.txt")), "game shortcut is consumed once");
             var noRepeat = shortcutWindow.ProcessGameRequestsAsync();
             noRepeat.GetAwaiter().GetResult();
-            Check(shortcutSession.IsLive, "polling consumed shortcut does not toggle twice");
-            File.WriteAllText(Path.Combine(shortcutBridge, "shortcut-2.txt"), "KTASKEY1 2 toggle-recording\n");
+            Check(shortcutSession.IsLive && File.Exists(secondRequest),
+                "polling again neither repeats takeover nor discards the invalid request");
+            File.WriteAllText(secondRequest, "KTASKEY1 2 toggle-recording\n");
             WaitForUi(shortcutWindow.ProcessGameRequestsAsync());
             Check(
                 !shortcutSession.IsLive && shortcutSession.ReadState()?.Phase == "paused" &&

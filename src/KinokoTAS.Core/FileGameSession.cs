@@ -826,31 +826,31 @@ public sealed class FileGameSession : IGameSession
             .Where(item => item.Id > 0).OrderBy(item => item.Id);
         foreach (var request in requests)
         {
-            string[] words;
             try
             {
-                words = ReadText(request.Path)
+                var words = ReadText(request.Path)
                     .Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries);
+                if (words is not ["KTASKEY1", _, _] ||
+                    words[1] != request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) ||
+                    words[2] != "toggle-recording")
+                    throw new InvalidDataException("游戏快捷键请求无效。");
+
+                File.Delete(request.Path);
+                _recordingToggleRequests.Enqueue(request.Id);
             }
             catch (FileNotFoundException)
             {
                 continue;
             }
-
-            if (words is not ["KTASKEY1", _, _] ||
-                words[1] != request.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) ||
-                words[2] != "toggle-recording")
-                throw new InvalidDataException("游戏快捷键请求无效。");
-
-            File.Delete(request.Path);
-            _recordingToggleRequests.Enqueue(request.Id);
+            catch (Exception ex) when (_recordingToggleRequests.Count > 0 &&
+                                       ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Deliver earlier requests first. The failing file stays in place for the next poll.
+                break;
+            }
         }
 
-        if (_recordingToggleRequests.Count == 0)
-            return false;
-
-        _recordingToggleRequests.Dequeue();
-        return true;
+        return _recordingToggleRequests.TryDequeue(out _);
     }
 
     public async Task<string> StopAsync(CancellationToken ct = default)
