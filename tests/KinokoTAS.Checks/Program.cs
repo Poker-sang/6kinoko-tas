@@ -742,6 +742,22 @@ internal static class Program
             Check(WaitUntil(() => window.Content is Control { IsEnabled: true }) &&
                   window is { IsVisible: true, HasUnsavedChanges: true },
                 "cancel exit keeps window and unsaved contents");
+            var replacement = new FileGameSession(fakeExe, Path.Combine(output, "ui-bad-replacement"), null,
+                Path.Combine(output, "initial"), new string('a', 64));
+            File.WriteAllText(Path.Combine(replacement.SessionDirectory, "initial", "marisaA.dat"), "changed");
+            try
+            {
+                WaitForUi(window.AttachGameSessionAsync(replacement));
+                throw new Exception("replacement accepted a changed initial save");
+            }
+            catch (InvalidDataException)
+            {
+                window.RefreshGameView();
+                Check(window.FindControl<Control>("RestartGameButton")!.IsEnabled &&
+                      window.FindControl<Control>("RestoreOverwriteButton")!.IsEnabled,
+                    "failed replacement leaves the stopped session and its recovery history available");
+            }
+
             WaitForUi(window.RestoreOverwriteAsync());
             Check(window.Project is { CanRedo: true } recovered &&
                   recovered.Source.Bytes.Span.SequenceEqual(beforeCover) && timeline.Playhead == coveredFrame &&

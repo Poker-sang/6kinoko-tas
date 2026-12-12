@@ -193,16 +193,15 @@ public partial class MainWindow
             session = _workspace.CreatePlaybackSession(executable, Project, initial, EmbeddedOption.IsChecked != true);
         }
 
-        await AttachGameSessionAsync(session);
+        await AttachGameSessionAsync(session, leavingDocument: recording);
     }
 
-    public async Task AttachGameSessionAsync(FileGameSession session)
+    public Task AttachGameSessionAsync(FileGameSession session) => AttachGameSessionAsync(session, false);
+
+    private async Task AttachGameSessionAsync(FileGameSession session, bool leavingDocument)
     {
-        await StopGameSessionAsync();
-        _recoveries.Clear();
+        await FinishGameSessionAsync(leavingDocument);
         GameStatus.Text = "启动引擎，等待首帧…";
-        _preview.Reset();
-        _input.Clear();
         try
         {
             await session.StartAsync();
@@ -216,6 +215,12 @@ public partial class MainWindow
             throw;
         }
 
+        // Keep the stopped session and its recovery stack until the replacement is ready.
+        if (_game is not null)
+            await _game.DisposeAsync();
+
+        _recoveries.Clear();
+        _preview.Reset();
         if (session.IsLive)
         {
             _bookmarkLayouts.Clear();
@@ -260,42 +265,43 @@ public partial class MainWindow
             });
     }
 
-    public async Task StopGameSessionAsync()
+    public Task StopGameSessionAsync() => StopGameSessionAsync(false);
+
+    private async Task StopGameSessionAsync(bool leavingDocument)
     {
         if (_game is null)
             return;
 
-        var old = _game;
+        await FinishGameSessionAsync(leavingDocument);
+        await _game.DisposeAsync();
         _game = null;
-        _input.Clear();
         EmbeddedOption.IsEnabled = true;
-        try
-        {
-            var branch = old.CurrentRecordingPath;
-            await old.StopAsync();
-            var savedReplay = Replay.Load(branch);
-            // Structural draft positions do not belong to the unchanged source.
-            if (Project?.HasLayoutChanges != true)
-            {
-                var retained = _bookmarks.Where(m => m.Frame < savedReplay.Count).ToArray();
-                RecordingLibrary.SaveBookmarks(BookmarkCache(savedReplay), retained);
-                RecordingLibrary.SaveBookmarks(branch + ".bookmarks.json", retained);
-            }
+    }
 
-            EngineLabel.Text = "录制已保存";
-            GameStatus.Text = branch;
-            ShowSaved(branch);
-        }
-        finally
+    private async Task FinishGameSessionAsync(bool leavingDocument)
+    {
+        _input.Clear();
+        if (_game is not { } old)
+            return;
+
+        // A confirmed save or discard can leave a stopped, incomplete branch on disk.
+        if (leavingDocument && !old.IsRunning)
+            return;
+
+        var branch = old.CurrentRecordingPath;
+        await old.StopAsync();
+        var savedReplay = await old.CaptureRecordingAsync();
+        // Structural draft positions do not belong to the unchanged source.
+        if (Project?.HasLayoutChanges != true)
         {
-            if (old.IsRunning)
-            {
-                _game = old;
-                EmbeddedOption.IsEnabled = false;
-            }
-            else
-                await old.DisposeAsync();
+            var retained = _bookmarks.Where(m => m.Frame < savedReplay.Count).ToArray();
+            RecordingLibrary.SaveBookmarks(BookmarkCache(savedReplay), retained);
+            RecordingLibrary.SaveBookmarks(branch + ".bookmarks.json", retained);
         }
+
+        EngineLabel.Text = "录制已保存";
+        GameStatus.Text = branch;
+        ShowSaved(branch);
     }
 
     public async Task NewRecordingAsync()

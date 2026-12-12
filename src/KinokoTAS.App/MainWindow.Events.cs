@@ -84,7 +84,7 @@ public partial class MainWindow
             if (!await ConfirmSaveChangesAsync())
                 return;
 
-            await StopGameSessionAsync();
+            await StopGameSessionAsync(leavingDocument: true);
             _allowClose = true;
             Avalonia.Threading.Dispatcher.UIThread.Post(Close);
         }

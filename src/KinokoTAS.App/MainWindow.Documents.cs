@@ -80,7 +80,7 @@ public partial class MainWindow
             StatusLabel.Text = "正在校验并读取录制…";
             path = Path.GetFullPath(path);
             var (loaded, cache, bookmarks) = await Task.Run(() => LoadDocument(path));
-            await StopGameSessionAsync();
+            await StopGameSessionAsync(leavingDocument: true);
 
             _bookmarkLayouts.Clear();
             _recoveries.Clear();
