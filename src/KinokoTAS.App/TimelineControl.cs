@@ -63,10 +63,16 @@ public sealed class TimelineControl : Control
 
     private static readonly Typeface _Font = new("Segoe UI");
 
-    private static readonly IBrush _Muted = Brush.Parse("#8FA3BF"),
+    private static readonly IBrush _Background = Brush.Parse("#151D29"),
+        _Empty = Brush.Parse("#0C111A"),
+        _Bookmark = Brush.Parse("#604D3720"),
+        _Muted = Brush.Parse("#8FA3BF"),
         _Active = Brush.Parse("#247665"),
         _Selected = Brush.Parse("#233C52"),
         _Edited = Brush.Parse("#FFC779");
+
+    private static readonly Pen _Grid = new(Brush.Parse("#243040"), 0.5),
+        _Playhead = new(Brush.Parse("#FF6A78"), 2);
 
     private static void Text(DrawingContext c, string value, Point p, IBrush brush, double size = 12) => c.DrawText(
         new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, _Font,
@@ -76,23 +82,30 @@ public sealed class TimelineControl : Control
     public override void Render(DrawingContext c)
     {
         base.Render(c);
-        c.FillRectangle(Brush.Parse("#151D29"), new Rect(Bounds.Size));
+        c.FillRectangle(_Background, new Rect(Bounds.Size));
         Text(c, "动作 / 帧 →", new(6, 5), _Muted, 11);
         for (var a = 0; a < Replay.ActionCount; a++)
             Text(c, Replay.Labels[a], new(6, HeaderHeight + a * RowHeight + 2), _Muted, 11);
 
         var visible = Math.Max(0, (int) ((Bounds.Width - FrameWidth) / CellWidth) + 1);
+        var marked = new bool[visible];
+        foreach (var mark in Bookmarks)
+        {
+            var column = mark.Frame - FirstFrame;
+            if ((uint) column < (uint) visible)
+                marked[column] = true;
+        }
+
         for (var column = 0; column < visible; column++)
         {
             var frame = FirstFrame + column;
             var recorded = frame < FrameCount;
             var x = FrameWidth + column * CellWidth;
             if (!recorded)
-                c.FillRectangle(Brush.Parse("#0C111A"),
-                    new Rect(x, HeaderHeight, CellWidth, Bounds.Height - HeaderHeight));
+                c.FillRectangle(_Empty, new Rect(x, HeaderHeight, CellWidth, Bounds.Height - HeaderHeight));
 
-            if (Bookmarks.Any(m => m.Frame == frame))
-                c.FillRectangle(Brush.Parse("#604D3720"), new Rect(x, 0, CellWidth, Bounds.Height));
+            if (marked[column])
+                c.FillRectangle(_Bookmark, new Rect(x, 0, CellWidth, Bounds.Height));
 
             if (frame == SelectedFrame)
                 c.FillRectangle(_Selected, new Rect(x, 0, CellWidth, Bounds.Height));
@@ -103,7 +116,7 @@ public sealed class TimelineControl : Control
             for (var a = 0; a < Replay.ActionCount; a++)
             {
                 var y = HeaderHeight + a * RowHeight;
-                c.DrawRectangle(null, new Pen(Brush.Parse("#243040"), 0.5), new Rect(x, y, CellWidth, RowHeight));
+                c.DrawRectangle(null, _Grid, new Rect(x, y, CellWidth, RowHeight));
                 if (recorded && (LiveMasks is not null ? (LiveMasks[frame] & (1u << a)) != 0 : Project!.Down(frame, a)))
                     c.FillRectangle(_Active, new Rect(x + 1, y + 1, CellWidth - 2, RowHeight - 2));
 
@@ -111,13 +124,13 @@ public sealed class TimelineControl : Control
                     c.FillRectangle(_Edited, new Rect(x + 2, y + 2, 3, 3));
             }
 
-            if (Bookmarks.Any(m => m.Frame == frame))
+            if (marked[column])
                 c.FillRectangle(_Edited, new Rect(x + 2, 0, CellWidth - 4, 4));
         }
 
         var cursor = FrameWidth + (Playhead - FirstFrame) * CellWidth;
         if (Playhead >= FirstFrame && cursor < Bounds.Width)
-            c.DrawLine(new Pen(Brush.Parse("#FF6A78"), 2), new(cursor, 0), new(cursor, Bounds.Height));
+            c.DrawLine(_Playhead, new(cursor, 0), new(cursor, Bounds.Height));
 
         var end = FrameWidth + (FrameCount - FirstFrame) * CellWidth;
         if (end >= FrameWidth && end < Bounds.Width)
