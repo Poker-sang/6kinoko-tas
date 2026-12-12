@@ -51,6 +51,10 @@ public sealed class Replay
         if (input.Length is < 97 or > MaxLength)
             throw new InvalidDataException("录制长度无效或超出限制。");
 
+        // Validate the same bytes we retain, even if the caller changes its buffer during parsing.
+        if (copy)
+            input = (byte[]) input.Clone();
+
         var b = input.AsSpan();
         if (!b[..8].SequenceEqual("KINORPL1"u8) || U32(b[8..]) != 1 || U32(b[12..]) != ActionCount)
             throw new InvalidDataException("不支持的录制格式或动作版本。");
@@ -87,7 +91,7 @@ public sealed class Replay
         if (input.Length - at != 17 || b[at] != 0 || U64(b[(at + 1)..]) != (ulong) count || U64(b[(at + 9)..]) != chain)
             throw new InvalidDataException("录制尾部不完整、校验错误或有多余数据。");
 
-        return new Replay(copy ? (byte[]) input.Clone() : input, count, identity);
+        return new Replay(input, count, identity);
     }
 
     public static Replay Load(string path)
