@@ -36,7 +36,9 @@ public sealed class TasProject
     public FrameBookmark[]? EmbeddedBookmarks { get; private set; }
 
     private readonly List<FrameIntent> _frames;
-    private readonly SortedSet<int> _editedFrames = [];
+    // Before the first layout change, source and draft frame numbers coincide. Later edits cannot move
+    // the invalidation boundary earlier, so shifts never require renumbering this set.
+    private readonly SortedSet<int> _editedSources = [];
     private readonly Stack<Action<bool>> _undo = [], _redo = [];
     private int _inputEditCount;
     private int? _layoutFrom;
@@ -61,7 +63,7 @@ public sealed class TasProject
     {
         get
         {
-            int? first = _editedFrames.Count > 0 ? _editedFrames.Min : null;
+            int? first = _editedSources.Count > 0 ? _editedSources.Min : null;
             if (_layoutFrom is { } layout)
                 first = first is { } input ? Math.Min(layout, input) : layout;
 
@@ -140,13 +142,21 @@ public sealed class TasProject
     {
         var previous = _frames[frame];
         var baseline = SourceMask(previous.SourceFrame);
-        _inputEditCount += BitOperations.PopCount(mask ^ baseline) - BitOperations.PopCount(previous.Mask ^ baseline);
+        UpdateEdits(previous.SourceFrame, BitOperations.PopCount(previous.Mask ^ baseline),
+            BitOperations.PopCount(mask ^ baseline));
         _frames[frame] = previous with { Mask = mask };
-        if (mask == baseline)
-            _editedFrames.Remove(frame);
+    }
 
-        else
-            _editedFrames.Add(frame);
+    private void UpdateEdits(int sourceFrame, int before, int after)
+    {
+        _inputEditCount += after - before;
+        if (sourceFrame < 0)
+            return;
+
+        if (after == 0)
+            _editedSources.Remove(sourceFrame);
+        else if (before == 0)
+            _editedSources.Add(sourceFrame);
     }
 
     public void SetRange(int first, int last, int action, bool down)
@@ -218,26 +228,42 @@ public sealed class TasProject
         Changed?.Invoke();
     }
 
-    private void Reindex()
+    private void IndexLayout(int first, IReadOnlyList<FrameIntent> changed, bool inserting)
     {
-        _inputEditCount = 0;
-        _editedFrames.Clear();
-        _layoutFrom = null;
-        for (var frame = 0; frame < FrameCount; frame++)
+        foreach (var intent in changed)
         {
-            var intent = _frames[frame];
-            var baseline = SourceMask(intent.SourceFrame);
-            var edits = BitOperations.PopCount(intent.Mask ^ baseline);
-            _inputEditCount += edits;
+            var edits = BitOperations.PopCount(intent.Mask ^ SourceMask(intent.SourceFrame));
             if (edits > 0)
-                _editedFrames.Add(frame);
-
-            if (_layoutFrom is null && intent.SourceFrame != frame)
-                _layoutFrom = frame;
+                UpdateEdits(intent.SourceFrame, inserting ? 0 : edits, inserting ? edits : 0);
         }
 
-        if (_layoutFrom is null && FrameCount != Source.Count)
-            _layoutFrom = FrameCount;
+        if (_layoutFrom is { } earlier && earlier < first)
+            return;
+
+        while (first < FrameCount && _frames[first].SourceFrame == first)
+            first++;
+
+        _layoutFrom = first == FrameCount && FrameCount == Source.Count ? null : first;
+    }
+
+    private void ChangeLayout(int first, IReadOnlyList<FrameIntent> frames, bool insert)
+    {
+        var id = ++_nextLayoutId;
+        void Apply(bool forward)
+        {
+            var inserting = forward == insert;
+            if (inserting)
+                _frames.InsertRange(first, frames);
+            else
+                _frames.RemoveRange(first, frames.Count);
+
+            IndexLayout(first, frames, inserting);
+            LayoutChanged?.Invoke(new(id, first, insert ? 0 : frames.Count, insert ? frames.Count : 0, forward));
+        }
+
+        Remember(Apply);
+        Apply(true);
+        Changed?.Invoke();
     }
 
     public void InsertFrames(int before, int count)
@@ -245,23 +271,7 @@ public sealed class TasProject
         if (IsPainting || before < 0 || before > FrameCount || count < 1 || count > Replay.MaxFrames - FrameCount)
             throw new ArgumentOutOfRangeException(nameof(count));
 
-        var inserted = Enumerable.Repeat(new FrameIntent(-1, 0), count).ToArray();
-        var identifier = ++_nextLayoutId;
-        _frames.InsertRange(before, inserted);
-        Reindex();
-        Remember(forward =>
-        {
-            if (forward)
-                _frames.InsertRange(before, inserted);
-
-            else
-                _frames.RemoveRange(before, count);
-
-            Reindex();
-            LayoutChanged?.Invoke(new(identifier, before, 0, count, forward));
-        });
-        LayoutChanged?.Invoke(new(identifier, before, 0, count, true));
-        Changed?.Invoke();
+        ChangeLayout(before, Enumerable.Repeat(new FrameIntent(-1, 0), count).ToArray(), insert: true);
     }
 
     public void DeleteFrames(int first, int count)
@@ -269,23 +279,7 @@ public sealed class TasProject
         if (IsPainting || first < 0 || count < 1 || first > FrameCount - count || count >= FrameCount)
             throw new ArgumentOutOfRangeException(nameof(count), "至少保留一帧。");
 
-        var removed = _frames.GetRange(first, count);
-        var identifier = ++_nextLayoutId;
-        _frames.RemoveRange(first, count);
-        Reindex();
-        Remember(forward =>
-        {
-            if (forward)
-                _frames.RemoveRange(first, count);
-
-            else
-                _frames.InsertRange(first, removed);
-
-            Reindex();
-            LayoutChanged?.Invoke(new(identifier, first, count, 0, forward));
-        });
-        LayoutChanged?.Invoke(new(identifier, first, count, 0, true));
-        Changed?.Invoke();
+        ChangeLayout(first, _frames.GetRange(first, count), insert: false);
     }
 
     public void Undo()
@@ -385,7 +379,7 @@ public sealed class TasProject
             EmbeddedRecording = package,
             EmbeddedBookmarks = manifest.Bookmarks
         };
-        project.Reindex();
+        project.IndexLayout(0, project._frames, inserting: true);
         return project;
     }
 }

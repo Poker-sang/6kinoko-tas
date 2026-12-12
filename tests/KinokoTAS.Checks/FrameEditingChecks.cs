@@ -38,10 +38,11 @@ internal static class FrameEditingChecks
         project.Redo();
         Check(project.Down(2, 5) && project.Down(7, 5), "a cancelled-out stroke keeps the previous redo span");
         project.Undo();
-        project.DeleteFrames(3, 4);
-        Check(project.FrameCount == 178, "delete changes draft length");
+        project.DeleteFrames(3, 5);
+        Check(project is { FrameCount: 177, EditCount: 5, InvalidFrom: 2 },
+            "deleting a shifted edit updates its count and preserves the earlier layout boundary");
         project.Undo();
-        Check(Enumerable.Range(0, project.FrameCount).Select(project.Mask).SequenceEqual(before),
+        Check(project.EditCount == 6 && Enumerable.Range(0, project.FrameCount).Select(project.Mask).SequenceEqual(before),
             "delete undo restores masks and shifted source frames");
         var draft = Path.Combine(output, "layout.ktas");
         project.Save(draft);
@@ -81,6 +82,7 @@ internal static class FrameEditingChecks
                 "variable-length plan encodes first edit and original length");
 
         project.Undo();
+        Check(project is { EditCount: 5, InvalidFrom: 5 }, "undo insertion restores the original first input edit");
         project.Undo();
         Check(project is { FrameCount: 180, EditCount: 0, InvalidFrom: null },
             "mixed structural and input undo returns exact original intent");
