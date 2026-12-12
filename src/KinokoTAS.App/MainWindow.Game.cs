@@ -295,7 +295,13 @@ public partial class MainWindow
         }
         finally
         {
-            await old.DisposeAsync();
+            if (old.IsRunning)
+            {
+                _game = old;
+                EmbeddedOption.IsEnabled = false;
+            }
+            else
+                await old.DisposeAsync();
         }
     }
 

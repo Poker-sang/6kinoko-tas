@@ -441,18 +441,24 @@ public sealed class FileGameSession : IGameSession
         throw new TimeoutException("引擎未确认操作。请确认选择的是支持 KTAS1 的新版游戏程序。");
     }
 
+    private long PublishCommand(string verb, long arg)
+    {
+        var id = ++_sequence;
+        Mailbox(Path.Combine(_bridge, "command.txt"), s =>
+        {
+            using var w = new StreamWriter(s, leaveOpen: true);
+            w.Write($"{id} {verb} {arg}\n");
+        });
+        return id;
+    }
+
     private async Task<SessionState> SendAsync(string verb, long arg, Func<SessionState, bool> predicate,
         CancellationToken ct)
     {
         await _commands.WaitAsync(ct);
         try
         {
-            var id = ++_sequence;
-            Mailbox(Path.Combine(_bridge, "command.txt"), s =>
-            {
-                using var w = new StreamWriter(s, leaveOpen: true);
-                w.Write($"{id} {verb} {arg}\n");
-            });
+            var id = PublishCommand(verb, arg);
             return await WaitAsync(s => s.Sequence == id && predicate(s), TimeSpan.FromMinutes(30), ct);
         }
         finally
@@ -686,14 +692,12 @@ public sealed class FileGameSession : IGameSession
         if (_process is null)
             return BranchPath;
 
+        // A failed command write must leave the running process available for a retry.
+        if (!_process.HasExited)
+            _ = PublishCommand("stop", 0);
+
         try
         {
-            var id = ++_sequence;
-            Mailbox(Path.Combine(_bridge, "command.txt"), s =>
-            {
-                using var w = new StreamWriter(s, leaveOpen: true);
-                w.Write($"{id} stop 0\n");
-            });
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             await _process.WaitForExitAsync(limit.Token);
         }

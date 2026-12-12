@@ -474,8 +474,26 @@ internal static class Program
             var sourceCache = BookmarkCache(replay);
             var beforeLayout = File.ReadAllBytes(sourceCache);
             window.InsertEmptyFrames(0, 1);
+            if (OperatingSystem.IsWindows())
+            {
+                var command = Directory.GetFiles(uiSession.SessionDirectory, "command.txt", SearchOption.AllDirectories)
+                    .Single();
+                using var locked = File.Open(command, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var processId = window.CurrentGameProcessId;
+                try
+                {
+                    WaitForUi(window.StopGameSessionAsync());
+                    throw new Exception("stop succeeded with a locked command mailbox");
+                }
+                catch (IOException)
+                {
+                    Check(uiSession.IsRunning && window.CurrentGameProcessId == processId,
+                        "failed stop keeps the running session attached for retry");
+                }
+            }
+
             WaitForUi(window.StopGameSessionAsync());
-            Check(File.ReadAllBytes(sourceCache).SequenceEqual(beforeLayout) &&
+            Check(!uiSession.IsRunning && File.ReadAllBytes(sourceCache).SequenceEqual(beforeLayout) &&
                   !File.Exists(uiSession.PlaybackSource + ".bookmarks.json"),
                 "stopping with a structural draft leaves source bookmarks untouched");
             window.Project.Undo();
