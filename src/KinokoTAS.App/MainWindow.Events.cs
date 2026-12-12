@@ -102,37 +102,34 @@ public partial class MainWindow
 
     private async void OnDocumentShortcut(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || _dialogs.IsOpen || _busy || _gameCommand)
+        if (e.Handled || _dialogs.IsOpen || e.Source is TextBox or NumericUpDown)
             return;
 
-        if (e.Source is TextBox || e.Source is NumericUpDown)
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.Key is not (Key.O or Key.S or Key.Z or Key.Y))
             return;
 
-        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        e.Handled = true;
+        if (_busy || _gameCommand)
             return;
 
-        if (e.Key == Key.O)
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        switch (e.Key)
         {
-            e.Handled = true;
-            await OpenPicker();
-        }
-
-        if (e.Key == Key.S)
-        {
-            e.Handled = true;
-            await Operate(() => SaveRecordingAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift)));
-        }
-
-        if (e.Key == Key.Z)
-        {
-            e.Handled = true;
-            Project?.Undo();
-        }
-
-        if (e.Key == Key.Y)
-        {
-            e.Handled = true;
-            Project?.Redo();
+            case Key.O:
+                await OpenPicker();
+                break;
+            case Key.S:
+                await Operate(() => SaveRecordingAsync(shift));
+                break;
+            case Key.Z when shift:
+                await Operate(RestoreOverwriteAsync);
+                break;
+            case Key.Z:
+                Project?.Undo();
+                break;
+            case Key.Y:
+                Project?.Redo();
+                break;
         }
     }
 }

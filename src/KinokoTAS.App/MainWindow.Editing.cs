@@ -240,17 +240,6 @@ public partial class MainWindow
                 e.Handled = true;
                 await Operate(ApplyEditsAsync);
                 break;
-            default:
-            {
-                if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
-                    e.Key == Key.Z)
-                {
-                    e.Handled = true;
-                    await Operate(RestoreOverwriteAsync);
-                }
-
-                break;
-            }
         }
     }
 }

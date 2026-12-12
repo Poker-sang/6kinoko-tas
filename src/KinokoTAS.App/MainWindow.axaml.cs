@@ -55,6 +55,6 @@ public partial class MainWindow : Window
         Timeline.Scrolled += OnTimelineScrolled;
         Closing += OnWindowClosing;
         AddHandler(KeyDownEvent, EditorShortcut, RoutingStrategies.Tunnel);
-        KeyDown += OnDocumentShortcut;
+        AddHandler(KeyDownEvent, OnDocumentShortcut, RoutingStrategies.Tunnel);
     }
 }

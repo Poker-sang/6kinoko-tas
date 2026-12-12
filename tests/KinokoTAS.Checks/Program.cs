@@ -697,9 +697,15 @@ internal static class Program
             var beforeCoverCache = BookmarkCache(window.Project.Source);
             var beforeCoverBookmarks = File.ReadAllBytes(beforeCoverCache);
             window.Project.SetRange(0, 0, 4, false);
-            window.Project.Undo();
+            window.FindControl<TextBox>("BookmarkName")!.Focus();
+            window.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+            window.KeyRelease(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+            Check(window.Project.CanUndo, "text field undo stays local to the text field");
+            window.FindControl<Border>("GamePanel")!.Focus();
+            window.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+            window.KeyRelease(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
             Check(!window.HasUnsavedChanges && !window.Title!.Contains(" *") && window.Project.CanRedo,
-                "undo to the saved input clears the title star while retaining redo");
+                "Ctrl+Z in preview clears the title star when undo returns to the saved input");
             WaitForUi(window.ToggleRecordingAsync());
             Check(window.Project is null && !window.FindControl<Control>("RedoButton")!.IsEnabled &&
                   !window.FindControl<Control>("SaveButton")!.IsEnabled,
@@ -911,6 +917,13 @@ internal static class Program
             var cleanWindow = CreateWindow();
             cleanWindow.Show();
             WaitForUi(cleanWindow.OpenPathAsync(savePath));
+            cleanWindow.AddBookmarkAt(0, "预览焦点保存");
+            cleanWindow.FindControl<Border>("GamePanel")!.Focus();
+            cleanWindow.KeyPress(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);
+            cleanWindow.KeyRelease(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);
+            Check(!cleanWindow.HasUnsavedChanges &&
+                  RecordingPackage.Load(savePath).Bookmarks.Any(mark => mark.Name == "预览焦点保存"),
+                "Ctrl+S from the preview saves the current recording");
             var switching = new FileGameSession(fakeExe, Path.Combine(output, "ui-switch"), savePath,
                 Path.Combine(output, "initial"), savedPackage.Replay.Identity);
             WaitForUi(cleanWindow.AttachGameSessionAsync(switching));
