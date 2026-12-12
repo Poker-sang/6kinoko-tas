@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Interactivity;
@@ -46,12 +45,11 @@ public partial class MainWindow
             _ffmpegExe = File.Exists(_ffmpegExe) ? _ffmpegExe : VideoExporter.FindEncoder();
             if (_ffmpegExe is null)
             {
-                var encoder = await StorageProvider.OpenFilePickerAsync(new()
+                _ffmpegExe = await PickLocalPathAsync(new FilePickerOpenOptions
                 {
                     Title = "选择 FFmpeg 程序（也可将 ffmpeg 放在 TAS 程序旁）",
                     AllowMultiple = false
                 });
-                _ffmpegExe = encoder.FirstOrDefault()?.TryGetLocalPath();
                 if (_ffmpegExe is null)
                     return;
             }
@@ -64,14 +62,14 @@ public partial class MainWindow
             if (range is null)
                 return;
 
-            var selected = await StorageProvider.SaveFilePickerAsync(new()
+            var output = await PickLocalPathAsync(new FilePickerSaveOptions
             {
                 Title = "导出无声 MP4",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(saved) + ".mp4",
                 DefaultExtension = "mp4",
                 FileTypeChoices = [new("MP4 视频") { Patterns = ["*.mp4"] }]
             });
-            if (selected?.TryGetLocalPath() is not { } output)
+            if (output is null)
                 return;
 
             await ExportVideoToAsync(output, range.Value.First, range.Value.Last, _ffmpegExe);

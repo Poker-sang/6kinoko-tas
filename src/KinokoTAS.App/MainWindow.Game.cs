@@ -133,12 +133,12 @@ public partial class MainWindow
         if (!change && File.Exists(_gameExe))
             return _gameExe;
 
-        var paths = await StorageProvider.OpenFilePickerAsync(new()
+        var path = await PickLocalPathAsync(new FilePickerOpenOptions
         {
             Title = "选择游戏程序 kinoko_modern_gpu.exe（不是 .ktas 录制项目）",
             AllowMultiple = false
         });
-        if (paths.FirstOrDefault()?.TryGetLocalPath() is not { } path)
+        if (path is null)
             return null;
 
         _gameExe = path;
@@ -156,12 +156,11 @@ public partial class MainWindow
         if (initial is not null)
             return initial;
 
-        var folders = await StorageProvider.OpenFolderPickerAsync(new()
+        return await PickLocalPathAsync(new FolderPickerOpenOptions
         {
             Title = "选择录制开始前的 initial 存档目录（没有存档时选择空目录）",
             AllowMultiple = false
         });
-        return folders.Count == 0 ? null : folders[0].TryGetLocalPath();
     }
 
     private async Task<bool> ConfirmReplayEngine()

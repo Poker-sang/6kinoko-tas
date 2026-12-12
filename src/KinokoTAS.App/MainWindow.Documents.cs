@@ -12,24 +12,57 @@ namespace KinokoTAS.App;
 
 public partial class MainWindow
 {
+    private async Task<string?> PickLocalPathAsync(PickerOptions options)
+    {
+        // Native pickers do not open the in-window dialog host. Keep queued F8 requests
+        // from switching the document while the user chooses a path.
+        Timeline.FinishPainting();
+        var wasBusy = _busy;
+        _busy = true;
+        try
+        {
+            using IStorageItem? selected = options switch
+            {
+                FilePickerOpenOptions open => (await StorageProvider.OpenFilePickerAsync(open)).FirstOrDefault(),
+                FolderPickerOpenOptions folder => (await StorageProvider.OpenFolderPickerAsync(folder)).FirstOrDefault(),
+                FilePickerSaveOptions save => await StorageProvider.SaveFilePickerAsync(save),
+                _ => throw new ArgumentOutOfRangeException(nameof(options))
+            };
+            return selected?.TryGetLocalPath();
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            StatusLabel.Text = "无法选择路径：" + ex.Message;
+            return null;
+        }
+        finally
+        {
+            _busy = wasBusy;
+        }
+    }
+
     private async Task OpenPicker()
     {
         if (_busy || _gameCommand)
             return;
 
-        var files = await StorageProvider.OpenFilePickerAsync(new()
+        var path = await PickLocalPathAsync(new FilePickerOpenOptions
         {
             Title = "打开录制或 TAS 项目",
             AllowMultiple = false,
             FileTypeFilter = [new("6kinoko TAS") { Patterns = ["*.krec", "*.ktas"] }]
         });
-        if (files.Count > 0 && files[0].TryGetLocalPath() is { } p)
-        {
-            var previous = Project;
-            await OpenPathAsync(p);
-            if (!ReferenceEquals(previous, Project) && _sourcePath == Path.GetFullPath(p) && Project?.Source.Count > 0)
-                await Operate(() => LaunchGame(false));
-        }
+        if (path is null)
+            return;
+
+        var previous = Project;
+        await OpenPathAsync(path);
+        if (!ReferenceEquals(previous, Project) && _sourcePath == Path.GetFullPath(path) && Project?.Source.Count > 0)
+            await Operate(() => LaunchGame(false));
     }
 
     public async Task OpenPathAsync(string path)
@@ -95,14 +128,14 @@ public partial class MainWindow
         if (Project is null || _busy || _gameCommand)
             return;
 
-        var file = await StorageProvider.SaveFilePickerAsync(new()
+        var path = await PickLocalPathAsync(new FilePickerSaveOptions
         {
             Title = "导出编辑草稿（不是可回放录制）",
             SuggestedFileName = Path.GetFileNameWithoutExtension(Project.SourceName) + ".ktas",
             DefaultExtension = "ktas",
             FileTypeChoices = [new("编辑草稿（待应用）") { Patterns = ["*.ktas"] }]
         });
-        if (file?.TryGetLocalPath() is not { } path)
+        if (path is null)
             return;
 
         try
@@ -146,13 +179,13 @@ public partial class MainWindow
         if (Project is null || _busy || _gameCommand)
             return;
 
-        var file = await StorageProvider.SaveFilePickerAsync(new()
+        var path = await PickLocalPathAsync(new FilePickerSaveOptions
         {
             Title = "导出未修改的原始录制",
             SuggestedFileName = "original.krec",
             DefaultExtension = "krec"
         });
-        if (file?.TryGetLocalPath() is not { } path)
+        if (path is null)
             return;
 
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -194,7 +227,7 @@ public partial class MainWindow
         var output = saveAs ? null : RecordingSavePath;
         if (output is null)
         {
-            var selected = await StorageProvider.SaveFilePickerAsync(new()
+            output = await PickLocalPathAsync(new FilePickerSaveOptions
             {
                 Title = saveAs ? "另存为录制" : "保存录制",
                 SuggestedFileName =
@@ -204,7 +237,6 @@ public partial class MainWindow
                 DefaultExtension = "krec",
                 FileTypeChoices = [new("完整录制") { Patterns = ["*.krec"] }]
             });
-            output = selected?.TryGetLocalPath();
             if (output is null)
                 return;
         }
