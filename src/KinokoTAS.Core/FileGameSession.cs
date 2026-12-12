@@ -367,7 +367,15 @@ public sealed class FileGameSession : IGameSession
         if (IsLive)
             throw new InvalidOperationException("视频导出必须使用独立回放会话。");
 
-        await SeekAsync(frame, ct);
+        // After exporting frame N - 1 the paused engine has completed N frames.
+        // Advance that isolated session directly instead of parsing the entire replay again.
+        ct.ThrowIfCancellationRequested();
+        if (Silent && IsRunning && frame is > 0 and < Replay.MaxFrames &&
+            ReadState() is { Phase: "paused" } state && state.Completed == frame && frame < state.Total)
+            await TargetAsync(frame + 1L, ct);
+        else
+            await SeekAsync(frame, ct);
+
         var watch = Stopwatch.StartNew();
         while (watch.Elapsed < TimeSpan.FromSeconds(30))
         {

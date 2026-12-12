@@ -1215,7 +1215,7 @@ internal static class Program
                     w.Write(count);
                     w.Write(1);
                     w.Write(1);
-                    w.Write(new byte[] { 10, 20, 30, 255 });
+                    w.Write(new byte[] { (byte) count, 20, 30, 255 });
                 });
             }
             catch (IOException)
@@ -1248,7 +1248,9 @@ internal static class Program
             if (p.Completed > 0)
                 frames.Add(p.Frame);
         }));
-        Check(result.Frames == 3 && File.ReadAllBytes(video).Length == 12 && frames.SequenceEqual([2, 3, 4]),
+        ReadOnlySpan<byte> expectedPixels = [3, 20, 30, 255, 4, 20, 30, 255, 5, 20, 30, 255];
+        Check(result.Frames == 3 && frames.SequenceEqual([2, 3, 4]) &&
+              File.ReadAllBytes(video).AsSpan().SequenceEqual(expectedPixels),
             "video export inclusive range and exact frame delivery (fake encoder)");
         var cancelled = Path.Combine(output, "cancel-video.mp4");
         File.WriteAllText(cancelled, "keep");
