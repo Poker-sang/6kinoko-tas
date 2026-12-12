@@ -186,23 +186,32 @@ public partial class MainWindow
         if (path is null)
             return;
 
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var output = Path.GetFullPath(path);
-        if (output.Equals(_sourcePath, comparison) || output.Equals(RecordingSavePath, comparison))
-        {
-            StatusLabel.Text = "请使用不同路径，原始文件保持只读。";
-            return;
-        }
-
         try
         {
-            Project.ExportSource(output);
+            Project.ExportSource(RecordingOutputPath(path, exportingSource: true));
             StatusLabel.Text = "已导出原始录制（不包含项目中的输入编辑）。";
         }
         catch (Exception ex)
         {
             StatusLabel.Text = "导出失败：" + ex.Message;
         }
+    }
+
+    private string RecordingOutputPath(string path, bool exportingSource = false)
+    {
+        var output = Path.GetFullPath(path);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (exportingSource && (output.Equals(_sourcePath, comparison) || output.Equals(RecordingSavePath, comparison)))
+            throw new IOException("请使用不同路径，原始文件保持只读。");
+
+        if (_game is not null && output.StartsWith(
+                Path.TrimEndingDirectorySeparator(_game.SessionDirectory) + Path.DirectorySeparatorChar, comparison))
+            throw new IOException("请选择会话目录外的保存位置。");
+
+        if (_recoveries.Any(recovery => output.Equals(recovery.Path, comparison)))
+            throw new IOException("该文件仍用于恢复之前的录制，请选择其他位置。");
+
+        return output;
     }
 
     private async void OpenClick(object? s, RoutedEventArgs e) => await OpenPicker();
@@ -253,11 +262,7 @@ public partial class MainWindow
         if (!Path.GetExtension(output).Equals(".krec", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("请使用 .krec 扩展名。");
 
-        output = Path.GetFullPath(output);
-        if (_game is not null && output.StartsWith(
-                Path.GetFullPath(_game.SessionDirectory) + Path.DirectorySeparatorChar,
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            throw new IOException("请选择会话目录外的保存位置。");
+        output = RecordingOutputPath(output);
 
         // Saving always means a playable .krec, never an implicit .ktas fallback.
         // Simulation/verification must succeed before the destination is touched.

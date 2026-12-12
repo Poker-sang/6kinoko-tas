@@ -634,6 +634,17 @@ internal static class Program
             var recoveryPath = editingSession.PlaybackSource!;
             var retainedPath = recoveryPath + ".original";
             var appliedProcess = window.CurrentGameProcessId;
+            try
+            {
+                WaitForUi(window.SaveRecordingToAsync(recoveryPath));
+                throw new Exception("save overwrote a pending recovery");
+            }
+            catch (IOException)
+            {
+                Check(window.HasUnsavedChanges && File.ReadAllBytes(recoveryPath).SequenceEqual(data),
+                    "save refuses to overwrite an earlier session's recovery recording");
+            }
+
             File.Move(recoveryPath, retainedPath);
             try
             {
