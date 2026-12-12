@@ -1468,9 +1468,11 @@ internal static class Program
                 File.ReadAllLines(history).TakeLast(2).SequenceEqual(["400", "50"]) &&
                 legacy.ReadState()!.Completed == 11, "older engine uses 4x fallback and restores speed");
             var pendingPause = legacy.PauseAsync(CancellationToken.None);
-            await Task.WhenAll(pendingPause, legacy.StopAsync());
-            Check(pendingPause.Result.Frame == 11 && !legacy.IsRunning,
-                "stop waits for the pending command acknowledgement before closing");
+            var finished = legacy.FinishRecordingAsync();
+            await Task.WhenAll(pendingPause, finished);
+            Check(pendingPause.Result.Frame == 11 && !legacy.IsRunning &&
+                  finished.Result.Bytes.Span.SequenceEqual(File.ReadAllBytes(replay)),
+                "stop waits for pause and retains the complete replay beyond the played prefix");
         }
 
         var bridge = Path.Combine(Path.GetDirectoryName(session.BranchPath)!, "bridge");

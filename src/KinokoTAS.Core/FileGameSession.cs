@@ -240,8 +240,7 @@ public sealed class FileGameSession : IGameSession
         generated.Progress += s => progress?.Report(new("重新模拟", s.Completed, frozen.FrameCount));
         await generated.StartAsync(ct);
         await generated.TargetAsync(frozen.FrameCount, ct);
-        var result = await generated.StopAsync();
-        var replay = Replay.Load(result);
+        var replay = await generated.FinishRecordingAsync();
         if (replay.Count != frozen.FrameCount || replay.Identity != frozen.Source.Identity)
             throw new InvalidDataException("重新模拟的录制长度或身份不匹配。");
 
@@ -250,7 +249,7 @@ public sealed class FileGameSession : IGameSession
             if ((replay.Held(f, a) > 0) != frozen.Down(f, a))
                 throw new InvalidDataException($"重新模拟未执行预期输入：帧 {f}，动作 {a}。");
 
-        var verified = CreatePlaybackSession(result, replay);
+        var verified = CreatePlaybackSession(generated.BranchPath, replay);
         try
         {
             verified.Progress += ReportVerification;
@@ -732,9 +731,9 @@ public sealed class FileGameSession : IGameSession
 
     private async Task SealPausedRecordingAsync(CancellationToken ct)
     {
-        var saved = await StopAsync(ct);
-        LastRecoveryPath = saved;
-        SetPlaybackSource(saved, LoadRecording(saved));
+        var recorded = await FinishRecordingAsync(ct);
+        LastRecoveryPath = BranchPath;
+        SetPlaybackSource(BranchPath, recorded);
         await StartAsync(ct);
     }
 
@@ -856,6 +855,19 @@ public sealed class FileGameSession : IGameSession
 
     public async Task<string> StopAsync(CancellationToken ct = default)
     {
+        await StopAndReadBranchAsync(ct);
+        return BranchPath;
+    }
+
+    public async Task<Replay> FinishRecordingAsync(CancellationToken ct = default)
+    {
+        var branch = await StopAndReadBranchAsync(ct);
+        // A playback branch only contains the played prefix. Keep the complete source instead.
+        return IsLive || _editPlan is not null ? branch ?? LoadRecording(BranchPath) : ReadPlaybackSource();
+    }
+
+    private async Task<Replay?> StopAndReadBranchAsync(CancellationToken ct)
+    {
         // Stop shares command.txt with stepping and seeking. Nothing may replace it before exit.
         if (!await _commands.WaitAsync(TimeSpan.FromSeconds(15), ct))
             throw new TimeoutException("上一条引擎命令尚未完成，请取消操作后重试。");
@@ -872,10 +884,10 @@ public sealed class FileGameSession : IGameSession
         }
     }
 
-    private async Task<string> StopProcessAsync()
+    private async Task<Replay?> StopProcessAsync()
     {
         if (_process is null)
-            return BranchPath;
+            return null;
 
         // A failed command write must leave the running process available for a retry.
         if (!_process.HasExited)
@@ -898,8 +910,7 @@ public sealed class FileGameSession : IGameSession
             _process = null;
         }
 
-        _ = LoadRecording(BranchPath);
-        return BranchPath;
+        return LoadRecording(BranchPath);
     }
 
     public async ValueTask DisposeAsync()

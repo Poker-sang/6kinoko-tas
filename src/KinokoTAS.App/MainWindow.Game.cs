@@ -287,8 +287,7 @@ public partial class MainWindow
             return;
 
         var branch = old.CurrentRecordingPath;
-        await old.StopAsync();
-        var savedReplay = await old.CaptureRecordingAsync();
+        var savedReplay = await old.FinishRecordingAsync();
         // Structural draft positions do not belong to the unchanged source.
         if (Project?.HasLayoutChanges != true)
         {
