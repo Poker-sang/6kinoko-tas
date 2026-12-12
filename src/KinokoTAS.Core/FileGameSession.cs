@@ -532,7 +532,9 @@ public sealed class FileGameSession : IGameSession
             throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
 
         await SetSpeedAsync(speed, ct);
-        return State(await SendAsync("run", 0, s => !s.Phase.EndsWith("paused"), ct), _identity);
+        // The last frame can finish before the first poll sees the playing state.
+        return State(await SendAsync("run", 0,
+            s => s.Phase is "playing" or "live" || s.Phase == "paused" && s.Completed == s.Total, ct), _identity);
     }
 
     public async Task SeekAsync(long frame, CancellationToken ct = default)

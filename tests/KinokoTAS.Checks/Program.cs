@@ -1429,6 +1429,14 @@ internal static class Program
         await session.RestartAsync();
         Check(session.IsRunning && session.ReadState()?.Completed == 4 && !session.IsLive,
             "restart restores closed live recording at last completed frame");
+        await session.SeekAsync(2);
+        using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            var terminal = await session.ResumeAsync(1, limit.Token);
+            Check(terminal is { Paused: true, Frame: 4 },
+                "playback finishing before the first poll acknowledges the last frame");
+        }
+
         var branch = await session.StopAsync();
         Check(Replay.Load(branch).Count == 4, "branch finalized before load");
         Check(File.ReadAllText(Path.Combine(initial, "marisaA.dat")) == "original", "initial save untouched");
