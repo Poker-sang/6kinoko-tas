@@ -40,44 +40,50 @@ public partial class MainWindow
         UpdateGamePath();
         BookmarkList.AddHandler(InputElement.PointerPressedEvent, BookmarkPointerPressed, RoutingStrategies.Tunnel,
             true);
-        BookmarkList.ContextRequested += (_, e) =>
-        {
-            if (BookmarkList.ContextMenu is { } menu)
-            {
-                menu.Open(BookmarkList);
-                e.Handled = true;
-            }
-        };
+        BookmarkList.AddHandler(InputElement.ContextRequestedEvent, BookmarkContextRequested, RoutingStrategies.Tunnel);
     }
 
     private void BookmarkPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_busy || _gameCommand)
+        if (_busy || _gameCommand || e.ClickCount != 2 ||
+            !e.GetCurrentPoint(BookmarkList).Properties.IsLeftButtonPressed)
             return;
 
-        var visual = e.Source as Avalonia.Visual;
-        var item = visual as ListBoxItem ?? visual?.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
+        var item = (e.Source as Avalonia.Visual)?.FindAncestorOfType<ListBoxItem>(true);
         if (item?.Content is not FrameBookmark mark)
             return;
 
-        var buttons = e.GetCurrentPoint(BookmarkList).Properties;
-        if (buttons.IsRightButtonPressed)
+        BookmarkList.SelectedIndex = BookmarkList.IndexFromContainer(item);
+        FollowLatest.IsChecked = false;
+        SelectFrame(mark.Frame);
+        e.Handled = true;
+    }
+
+    private void BookmarkContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        e.Handled = true;
+        BookmarkList.ContextMenu?.Close();
+        if (_busy || _gameCommand)
+            return;
+
+        if (e.TryGetPosition(BookmarkList, out _))
         {
+            var item = (e.Source as Avalonia.Visual)?.FindAncestorOfType<ListBoxItem>(true);
+            if (item is null)
+                return;
+
             BookmarkList.SelectedIndex = BookmarkList.IndexFromContainer(item);
-            BookmarkList.ContextMenu?.Close();
-            var remove = new MenuItem { Header = "删除重点" };
-            remove.Click += (_, _) => RemoveBookmark(mark);
-            var rename = new MenuItem { Header = "重命名重点" };
-            rename.Click += async (_, _) => await Operate(() => RenameBookmarkAsync(mark));
-            BookmarkList.ContextMenu = new ContextMenu { ItemsSource = new[] { rename, remove } };
         }
-        else if (buttons.IsLeftButtonPressed && e.ClickCount == 2)
-        {
-            BookmarkList.SelectedIndex = BookmarkList.IndexFromContainer(item);
-            FollowLatest.IsChecked = false;
-            SelectFrame(mark.Frame);
-            e.Handled = true;
-        }
+
+        if (BookmarkList.SelectedItem is not FrameBookmark mark)
+            return;
+
+        var remove = new MenuItem { Header = "删除重点" };
+        remove.Click += (_, _) => RemoveBookmark(mark);
+        var rename = new MenuItem { Header = "重命名重点" };
+        rename.Click += async (_, _) => await Operate(() => RenameBookmarkAsync(mark));
+        BookmarkList.ContextMenu = new ContextMenu { ItemsSource = new[] { rename, remove } };
+        BookmarkList.ContextMenu.Open(BookmarkList);
     }
 
     private void UpdateGamePath()

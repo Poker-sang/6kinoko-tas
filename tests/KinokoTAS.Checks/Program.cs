@@ -485,17 +485,20 @@ internal static class Program
                 bookmarkList.SelectedIndex == priorMarks.Length &&
                 bookmarkList.SelectedItem is FrameBookmark { Frame: 12 } renamed &&
                 renamed.Name == renamedName, "bookmark rename preserves frame and targets the clicked duplicate");
-            bookmarkPoint = BookmarkPoint();
-            window.MouseDown(bookmarkPoint, MouseButton.Right);
-            window.MouseUp(bookmarkPoint, MouseButton.Right);
+            _ = bookmarkList.ContainerFromIndex(priorMarks.Length)!.Focus();
+            window.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
+            window.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
             Dispatcher.UIThread.RunJobs();
+            if (bookmarkList.ContextMenu?.IsOpen != true)
+                throw new Exception("keyboard bookmark menu did not open");
+
             var deleteMark = bookmarkList.ContextMenu!.ItemsSource!.Cast<MenuItem>()
                 .Single(item => Equals(item.Header, "删除重点"));
             deleteMark.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             bookmarkList.ContextMenu.Close();
             Dispatcher.UIThread.RunJobs();
             Check(bookmarkList.Items.Cast<FrameBookmark>().SequenceEqual(priorMarks),
-                "context deletion preserves earlier bookmarks with the same frame and name");
+                "keyboard context deletion targets the renamed row and preserves earlier duplicates");
             using (var screenshot = window.CaptureRenderedFrame() ?? throw new Exception("No rendered UI"))
                 screenshot.Save(Path.Combine(output, "editor.png"),
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
