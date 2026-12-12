@@ -69,11 +69,15 @@ public sealed class TasProject
 
     public event Action<FrameLayoutChange>? LayoutChanged;
 
-    public TasProject(Replay source, string sourceName)
+    private TasProject(Replay source, string sourceName, List<FrameIntent> frames)
     {
         Source = source;
         SourceName = sourceName;
-        _frames = new(source.Count);
+        _frames = frames;
+    }
+
+    public TasProject(Replay source, string sourceName) : this(source, sourceName, new(source.Count))
+    {
         for (var frame = 0; frame < source.Count; frame++)
             _frames.Add(new(frame, SourceMask(frame)));
     }
@@ -93,9 +97,8 @@ public sealed class TasProject
 
     public int SourceFrame(int frame) => _frames[frame].SourceFrame;
 
-    public bool IsEdited(int frame, int action) => _frames[frame].SourceFrame != frame ||
-                                                   (_frames[frame].Mask & (1u << action)) !=
-                                                   (SourceMask(_frames[frame].SourceFrame) & (1u << action));
+    public bool IsEdited(int frame, int action) =>
+        SourceFrame(frame) != frame || Down(frame, action) != (Source.Held(frame, action) > 0);
 
     public bool Down(int frame, int action) => (_frames[frame].Mask & (1u << action)) != 0;
 
@@ -337,35 +340,32 @@ public sealed class TasProject
         memory.Position = 0;
         var package = RecordingPackage.Load(memory);
         var replay = package.Replay;
-        var project = new TasProject(replay, manifest.SourceName);
+        if (manifest.Frames is not { } frames || frames.Length is 0 && replay.Count > 0 ||
+            frames.Length > Replay.MaxFrames || manifest.Edits.Length > 0)
+            throw new InvalidDataException("项目帧布局无效。");
+
+        var previousSource = -1;
+        foreach (var frame in frames)
         {
-            if (manifest.Frames is null || (manifest.Frames.Length < 1 && replay.Count > 0) ||
-                manifest.Frames.Length > Replay.MaxFrames ||
-                manifest.Edits.Length > 0)
-                throw new InvalidDataException("项目帧布局无效。");
+            if (frame.SourceFrame < -1 || frame.SourceFrame >= replay.Count ||
+                frame.Mask >> Replay.ActionCount != 0 ||
+                (frame.SourceFrame >= 0 && frame.SourceFrame <= previousSource))
+                throw new InvalidDataException("项目含无效或重复来源帧。");
 
-            var previousSource = -1;
-            foreach (var frame in manifest.Frames)
-            {
-                if (frame.SourceFrame < -1 || frame.SourceFrame >= replay.Count ||
-                    frame.Mask >> Replay.ActionCount != 0 ||
-                    (frame.SourceFrame >= 0 && frame.SourceFrame <= previousSource))
-                    throw new InvalidDataException("项目含无效或重复来源帧。");
-
-                if (frame.SourceFrame >= 0)
-                    previousSource = frame.SourceFrame;
-            }
-
-            project._frames.Clear();
-            project._frames.AddRange(manifest.Frames);
-            project.Reindex();
+            if (frame.SourceFrame >= 0)
+                previousSource = frame.SourceFrame;
         }
+
         if (manifest.Bookmarks is null || manifest.Bookmarks.Any(m =>
-                m is null || m.Frame < 0 || m.Frame >= project.FrameCount || string.IsNullOrWhiteSpace(m.Name)))
+                m is null || m.Frame < 0 || m.Frame >= frames.Length || string.IsNullOrWhiteSpace(m.Name)))
             throw new InvalidDataException("草稿重点无效。");
 
-        project.EmbeddedRecording = package;
-        project.EmbeddedBookmarks = manifest.Bookmarks;
+        var project = new TasProject(replay, manifest.SourceName, [.. frames])
+        {
+            EmbeddedRecording = package,
+            EmbeddedBookmarks = manifest.Bookmarks
+        };
+        project.Reindex();
         return project;
     }
 }

@@ -34,7 +34,7 @@ public partial class MainWindow
         GameImage.IsVisible = !session.ExternalWindow;
         ExternalHint.IsVisible = session.ExternalWindow;
         EmbeddedOption.IsEnabled = false;
-        UpdatePlaybackProject();
+        UpdatePlaybackProject(preserveDraft: false);
         _bookmarkFile = BookmarkCache(Project!.Source);
         Refresh();
         RefreshGameView();
@@ -67,6 +67,7 @@ public partial class MainWindow
         var recovery = CaptureRecovery();
         using var cancel = new CancellationTokenSource();
         _seeking = cancel;
+        var wasBusy = _busy;
         _busy = true;
         try
         {
@@ -98,7 +99,7 @@ public partial class MainWindow
         }
         finally
         {
-            _busy = false;
+            _busy = wasBusy;
             _seeking = null;
             _operationProgress = null;
             RefreshGameView();

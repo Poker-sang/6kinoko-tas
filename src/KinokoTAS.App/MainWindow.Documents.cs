@@ -35,17 +35,18 @@ public partial class MainWindow
     public async Task OpenPathAsync(string path)
     {
         Timeline.FinishPainting();
-        if (_busy || _gameCommand || _closePending || !await ConfirmSaveChangesAsync())
+        if (_busy || _gameCommand || _closePending)
             return;
 
         _busy = true;
-        StatusLabel.Text = "正在校验并读取录制…";
         try
         {
-            var loaded = await Task.Run(() =>
-                Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase)
-                    ? TasProject.Load(path)
-                    : new TasProject(Replay.Load(path), Path.GetFileName(path)));
+            if (!await ConfirmSaveChangesAsync())
+                return;
+
+            StatusLabel.Text = "正在校验并读取录制…";
+            path = Path.GetFullPath(path);
+            var (loaded, cache, bookmarks) = await Task.Run(() => LoadDocument(path));
             await StopGameSessionAsync();
 
             Project?.Changed -= OnChanged;
@@ -53,14 +54,16 @@ public partial class MainWindow
             _bookmarkLayouts.Clear();
             _recoveries.Clear();
             Project = loaded;
-            _sourcePath = Path.GetFullPath(path);
+            _sourcePath = path;
             _dirty = false;
             _documentUnsaved = false;
             Project.Changed += OnChanged;
-            RecordingSavePath = Path.GetExtension(path).Equals(".krec", StringComparison.OrdinalIgnoreCase)
-                ? Path.GetFullPath(path)
-                : null;
-            LoadBookmarksFor(Project.Source, _sourcePath, Project.FrameCount);
+            RecordingSavePath = Path.GetExtension(path).Equals(".krec", StringComparison.OrdinalIgnoreCase) ? path : null;
+            _bookmarkFile = cache;
+            _bookmarks.Clear();
+            foreach (var mark in bookmarks)
+                _bookmarks.Add(mark);
+
             Timeline.LiveMasks = null;
             Timeline.Project = Project;
             Timeline.FirstFrame = 0;

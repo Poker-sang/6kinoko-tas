@@ -88,18 +88,20 @@ public partial class MainWindow
     private string BookmarkCache(Replay replay) => Path.Combine(Path.GetDirectoryName(_settings.Path)!, "bookmarks",
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(replay.Bytes.Span)) + ".json");
 
-    private void LoadBookmarksFor(Replay replay, string path, int? frameCount = null)
+    private (TasProject Project, string Cache, FrameBookmark[] Bookmarks) LoadDocument(string path)
     {
-        _bookmarkFile = BookmarkCache(replay);
-        _bookmarks.Clear();
-        var stored = File.Exists(_bookmarkFile) ? _bookmarkFile : path + ".bookmarks.json";
-        var packed = Path.GetExtension(path).Equals(".krec", StringComparison.OrdinalIgnoreCase) &&
-                     RecordingPackage.IsPackage(path);
-        var marks = path.EndsWith(".ktas", StringComparison.OrdinalIgnoreCase) ? Project!.EmbeddedBookmarks! :
-            packed ? RecordingPackage.Load(path).Bookmarks :
-            File.Exists(stored) ? RecordingLibrary.LoadBookmarks(stored, frameCount ?? replay.Count) : [];
-        foreach (var mark in marks)
-            _bookmarks.Add(mark);
+        if (Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
+        {
+            var draft = TasProject.Load(path);
+            return (draft, BookmarkCache(draft.Source), draft.EmbeddedBookmarks!);
+        }
+
+        var package = RecordingPackage.IsPackage(path) ? RecordingPackage.Load(path) : null;
+        var replay = package?.Replay ?? Replay.Load(path);
+        var cache = BookmarkCache(replay);
+        var marks = package?.Bookmarks ??
+                    RecordingLibrary.LoadBookmarks(File.Exists(cache) ? cache : path + ".bookmarks.json", replay.Count);
+        return (new TasProject(replay, Path.GetFileName(path)), cache, marks);
     }
 
     private void PersistBookmarks()

@@ -20,7 +20,7 @@ public static class RecordingLibrary
 
         var marks =
             JsonSerializer.Deserialize(File.ReadAllText(path), RecordingJsonContext.Default.FrameBookmarkArray) ?? [];
-        if (marks.Any(m => m.Frame < 0 || m.Frame >= maxFrames || string.IsNullOrWhiteSpace(m.Name)))
+        if (marks.Any(m => m is null || m.Frame < 0 || m.Frame >= maxFrames || string.IsNullOrWhiteSpace(m.Name)))
             throw new InvalidDataException("书签包含无效帧号或名称。");
 
         return marks;

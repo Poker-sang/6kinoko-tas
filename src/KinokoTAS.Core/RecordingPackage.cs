@@ -11,6 +11,7 @@ namespace KinokoTAS.Core;
 public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, Dictionary<string, byte[]> Initial)
 {
     private const long ReplayLimit = Replay.HeaderSize + (long) Replay.RecordSize * Replay.MaxFrames + 17;
+    private const int ManifestLimit = 1024 * 1024;
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
@@ -62,7 +63,7 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
 
         var metadata = zip.GetEntry("recording.json") ?? throw new InvalidDataException("缺少录制包清单。");
         var manifest =
-            JsonSerializer.Deserialize(Read(metadata, 1024 * 1024), RecordingJsonContext.Default.RecordingManifest) ??
+            JsonSerializer.Deserialize(Read(metadata, ManifestLimit), RecordingJsonContext.Default.RecordingManifest) ??
             throw new InvalidDataException("无效清单。");
         if (manifest.Version != 1 || manifest.Sha256 is null || manifest.Bookmarks is null ||
             manifest.Sha256.Count != zip.Entries.Count - 1)
@@ -142,13 +143,15 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
             files.Add("initial/" + file.Key, file.Value);
         }
 
-        var marks = Bookmarks;
-        if (files.Count > 129 ||
-            files.Where(f => f.Key != "replay.krec").Sum(f => (long) f.Value.Length) > 64 * 1024 * 1024 ||
-            marks.Any(m => m.Frame < 0 || m.Frame >= replay.Count || string.IsNullOrWhiteSpace(m.Name)))
+        if (files.Count > 129 || Initial.Values.Sum(bytes => (long) bytes.Length) > 64 * 1024 * 1024 ||
+            Bookmarks.Any(m => m is null || m.Frame < 0 || m.Frame >= replay.Count || string.IsNullOrWhiteSpace(m.Name)))
             throw new InvalidDataException("录制包内容无效。");
 
-        var manifest = new RecordingManifest(1, files.ToDictionary(f => f.Key, f => Hash(f.Value)), marks);
+        var manifest = new RecordingManifest(1, files.ToDictionary(f => f.Key, f => Hash(f.Value)), Bookmarks);
+        var metadata = JsonSerializer.SerializeToUtf8Bytes(manifest, RecordingJsonContext.Default.RecordingManifest);
+        if (metadata.Length > ManifestLimit)
+            throw new InvalidDataException("录制包清单超过大小限制。");
+
         using var zip = new ZipArchive(stream, ZipArchiveMode.Create, true);
         foreach (var file in files)
         {
@@ -157,7 +160,7 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
         }
 
         using var json = zip.CreateEntry("recording.json", CompressionLevel.Optimal).Open();
-        JsonSerializer.Serialize(json, manifest, RecordingJsonContext.Default.RecordingManifest);
+        json.Write(metadata);
     }
 
     public void ExtractInitial(string directory)

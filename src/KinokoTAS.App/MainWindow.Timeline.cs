@@ -13,14 +13,14 @@ public partial class MainWindow
     private string? _timelineSource;
     private bool _followScroll;
 
-    private void UpdatePlaybackProject()
+    private void UpdatePlaybackProject(bool preserveDraft = true)
     {
         if (_game?.PlaybackSource is not { } path || _timelineSource == path)
             return;
 
         var replay = Replay.Load(path);
-        // Preserve a loaded project's draft when connecting its unchanged source.
-        if (Project is null || !Project.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span))
+        // Connecting preserves the draft. Adopting a verified layout consumes it even for identical bytes.
+        if (!preserveDraft || Project is null || !Project.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span))
         {
             Project?.Changed -= OnChanged;
 

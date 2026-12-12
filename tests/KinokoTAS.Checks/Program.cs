@@ -217,6 +217,19 @@ internal static class Program
             Check(File.ReadAllText(Path.Combine(unpack, "marisaA.dat")) == "original",
                 "single-file initial saves roundtrip");
             Check(new FileInfo(packed).Length < data.Length, "replay package compression reduces fixture size");
+            var beforeOversizedSave = File.ReadAllBytes(packed);
+            try
+            {
+                RecordingPackage.Save(packed, replay, Path.Combine(output, "initial"),
+                    [new FrameBookmark(0, new string('x', 1024 * 1024))]);
+                throw new Exception("unreadable oversized manifest was saved");
+            }
+            catch (InvalidDataException)
+            {
+                Check(File.ReadAllBytes(packed).SequenceEqual(beforeOversizedSave),
+                    "oversized bookmark metadata cannot replace a readable package");
+            }
+
             var badPack = Path.Combine(output, "invalid.krec");
             File.Copy(packed, badPack);
             using (var zip = System.IO.Compression.ZipFile.Open(badPack, System.IO.Compression.ZipArchiveMode.Update))
@@ -807,6 +820,14 @@ internal static class Program
             var cleanWindow = CreateWindow();
             cleanWindow.Show();
             WaitForUi(cleanWindow.OpenPathAsync(savePath));
+            var previousProject = cleanWindow.Project;
+            var badSidecar = Path.Combine(output, "bad-sidecar.krec");
+            File.WriteAllBytes(badSidecar, Fixture(1));
+            File.WriteAllText(badSidecar + ".bookmarks.json", "[null]");
+            WaitForUi(cleanWindow.OpenPathAsync(badSidecar));
+            Check(previousProject is not null && ReferenceEquals(cleanWindow.Project, previousProject) &&
+                  cleanWindow.RecordingSavePath == savePath,
+                "invalid legacy bookmarks leave the open project and save destination intact");
             cleanWindow.Close();
             Dispatcher.UIThread.RunJobs();
             Check(!cleanWindow.IsVisible, "clean close is deferred past original cancelled closing event");
@@ -890,6 +911,14 @@ internal static class Program
             WaitForUi(saveFailureWindow.SaveRecordingToAsync(protectedSave));
             Check(RecordingPackage.Load(protectedSave).Replay.Held(1, 4) == 0 && !saveFailureWindow.HasUnsavedChanges,
                 "retry applies pending edits and saves playable krec");
+            var verified = saveFailureWindow.Project!.Source;
+            saveFailureWindow.DeleteFrameRange(1, 1);
+            saveFailureWindow.InsertEmptyFrames(1, 1);
+            saveFailureWindow.Project.SetRange(1, 1, 1, true);
+            WaitForUi(saveFailureWindow.ApplyEditsAsync());
+            Check(saveFailureWindow.Project.InvalidFrom is null &&
+                  saveFailureWindow.Project.Source.Bytes.Span.SequenceEqual(verified.Bytes.Span),
+                "verified layout replacement clears pending edits even when replay bytes match");
             saveFailureWindow.Project!.SetRange(2, 2, 4, false);
             saveFailureWindow.Close();
             ClickSaveChoice(saveFailureWindow, "PART_PrimaryButton");
