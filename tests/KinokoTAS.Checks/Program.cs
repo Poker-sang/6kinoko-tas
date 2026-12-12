@@ -612,6 +612,17 @@ internal static class Program
                 "save clearly includes applying pending edits");
             var portableDraftPath = Path.Combine(output, "ui-portable.ktas");
             window.AddBookmarkAt(window.Project.FrameCount - 1, "草稿尾帧");
+            try
+            {
+                window.AddBookmarkAt(window.Project.FrameCount, "越界重点");
+                throw new Exception("connected editor accepted a bookmark past the last frame");
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                Check(markList.SelectedItem is FrameBookmark { Name: "草稿尾帧" },
+                    "an out-of-range bookmark leaves the last valid bookmark selected");
+            }
+
             WaitForUi(window.SaveDraftToAsync(portableDraftPath));
             Check(
                 window.HasUnsavedChanges && window.Title!.Contains(" *") &&

@@ -116,32 +116,33 @@ public partial class MainWindow
 
     public async Task AddBookmarkAsync(string name)
     {
-        int frame;
-        if (Project?.HasLayoutChanges == true)
-            frame = Timeline.SelectedFrame;
-
-        else if (_game is not null)
+        if (_game is not null && Project?.HasLayoutChanges != true)
         {
             var paused = await _game.PauseAsync(CancellationToken.None);
-            frame = checked((int) (paused.Frame - 1));
-        }
-        else if (Project?.Source.Count > 0)
-            frame = Timeline.SelectedFrame;
+            if (paused.Frame < 1)
+                throw new InvalidOperationException("请等待首帧完成。");
 
-        else
+            // The live timeline can lag behind the frame acknowledged by pause.
+            AddBookmark(checked((int) (paused.Frame - 1)), name);
+            return;
+        }
+
+        if (Project is null || Project.FrameCount == 0)
             throw new InvalidOperationException("先新建或打开录制。");
 
-        if (frame < 0)
-            throw new InvalidOperationException("请等待首帧完成。");
-
-        AddBookmarkAt(frame, name);
+        AddBookmarkAt(Timeline.SelectedFrame, name);
     }
 
     public void AddBookmarkAt(int frame, string name)
     {
-        if (frame < 0 || (frame >= Timeline.FrameCount && _game is null))
+        if ((uint) frame >= (uint) Timeline.FrameCount)
             throw new ArgumentOutOfRangeException(nameof(frame));
 
+        AddBookmark(frame, name);
+    }
+
+    private void AddBookmark(int frame, string name)
+    {
         var mark = new FrameBookmark(frame,
             string.IsNullOrWhiteSpace(name) ? $"重点 {_bookmarks.Count + 1}" : name.Trim());
         _bookmarks.Add(mark);
