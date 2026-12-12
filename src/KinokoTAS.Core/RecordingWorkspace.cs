@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -65,7 +67,10 @@ public sealed class RecordingWorkspace(string rootDirectory)
         Directory.CreateDirectory(Sessions);
         var source = Path.Combine(Sessions, "source-" + Guid.NewGuid().ToString("N") + ".krec");
         project.ExportSource(source);
-        return CreateSession(executable, source, initial, project.Source.Identity, externalWindow);
+        var session = CreateSession(executable, source, initial, project.Source.Identity, externalWindow);
+        // Check the snapshot the child will actually use, after any confirmation dialog.
+        VerifyInitial(initial, executable, Path.Combine(session.SessionDirectory, "initial"));
+        return session;
     }
 
     private FileGameSession CreateSession(string executable, string? source, string initial, string identity,
@@ -75,43 +80,49 @@ public sealed class RecordingWorkspace(string rootDirectory)
                 "session-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]),
             source, initial, identity, externalWindow);
 
-    public static void VerifyInitial(string initial, string executable)
+    public static void VerifyInitial(string initial, string executable, string? snapshot = null)
     {
-        var root = Directory.GetParent(initial)!.FullName;
-        var manifest = Path.Combine(root, "session-manifest.json");
+        if (Directory.GetParent(initial) is not { } root)
+            return;
+
+        void VerifyFiles(IEnumerable<InitialFile> files)
+        {
+            var directory = snapshot ?? initial;
+            var names = Directory.EnumerateFiles(directory).Select(Path.GetFileName)
+                .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            foreach (var file in files)
+                if (file is null || !names.Remove(file.Path) ||
+                    FileGameSession.HashFile(Path.Combine(directory, file.Path)) != file.Sha256)
+                    throw new InvalidDataException("初始存档/配置校验失败。");
+
+            if (names.Count != 0)
+                throw new InvalidDataException("初始存档包含清单以外的文件。");
+        }
+
+        var manifest = Path.Combine(root.FullName, "session-manifest.json");
         if (File.Exists(manifest))
         {
             using var json = JsonDocument.Parse(File.ReadAllText(manifest));
-            foreach (var entry in json.RootElement.GetProperty("files").EnumerateArray())
-            {
-                var name = entry.GetProperty("path").GetString()!;
-                var path = Path.GetFullPath(Path.Combine(initial, name));
-                if (!path.StartsWith(Path.GetFullPath(initial) + Path.DirectorySeparatorChar,
-                        StringComparison.OrdinalIgnoreCase)
-                    || FileGameSession.HashFile(path) != entry.GetProperty("sha256").GetString())
-                    throw new InvalidDataException("初始存档/配置校验失败。");
-            }
+            VerifyFiles(json.RootElement.GetProperty("files").EnumerateArray().Select(entry =>
+                new InitialFile(entry.GetProperty("path").GetString()!, entry.GetProperty("sha256").GetString()!)));
 
             foreach (var entry in json.RootElement.GetProperty("runtime").EnumerateArray())
             {
                 var name = entry.GetProperty("path").GetString()!;
-                if (name.StartsWith("6kinoko_", StringComparison.OrdinalIgnoreCase)
-                    && FileGameSession.HashFile(Path.Combine(Path.GetDirectoryName(executable)!, name)) !=
-                    entry.GetProperty("sha256").GetString())
+                if (name.StartsWith("6kinoko_", StringComparison.OrdinalIgnoreCase) &&
+                    (Path.GetFileName(name) != name ||
+                     FileGameSession.HashFile(Path.Combine(Path.GetDirectoryName(executable)!, name)) !=
+                     entry.GetProperty("sha256").GetString()))
                     throw new InvalidDataException("游戏资源与录制不匹配。");
             }
         }
 
-        manifest = Path.Combine(root, "session.json");
+        manifest = Path.Combine(root.FullName, "session.json");
         if (!File.Exists(manifest))
             return;
 
-        var metadata =
-            JsonSerializer.Deserialize(File.ReadAllText(manifest), RecordingJsonContext.Default.SessionMetadata)!;
-        foreach (var entry in metadata.InitialFiles)
-            if (Path.GetFileName(entry.Path) != entry.Path ||
-                FileGameSession.HashFile(Path.Combine(initial, entry.Path)) != entry.Sha256)
-                throw new InvalidDataException("分支初始存档校验失败。");
+        var metadata = JsonSerializer.Deserialize(File.ReadAllText(manifest), RecordingJsonContext.Default.SessionMetadata);
+        VerifyFiles(metadata?.InitialFiles ?? throw new InvalidDataException("分支初始存档清单无效。"));
     }
 
     public Task<VideoExportResult> ExportVideoAsync(string saved, string executable, string output, int first, int last,

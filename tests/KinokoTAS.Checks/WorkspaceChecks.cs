@@ -42,17 +42,24 @@ internal static class WorkspaceChecks
         File.WriteAllText(Path.Combine(root, "session.json"), JsonSerializer.Serialize(metadata, RecordingJsonContext.Default.SessionMetadata));
         RecordingWorkspace.VerifyInitial(saves, engine);
         File.WriteAllText(save, "after");
-        var rejected = false;
-        try
+        check(PlaybackRejected(), "workspace rejects altered initial save before launching game");
+        File.WriteAllText(save, "before");
+        File.WriteAllText(Path.Combine(saves, "extra.dat"), "unlisted");
+        check(PlaybackRejected(), "workspace rejects an unlisted initial save added after verification");
+
+        bool PlaybackRejected()
         {
-            RecordingWorkspace.VerifyInitial(saves, engine);
-        }
-        catch (InvalidDataException)
-        {
-            rejected = true;
+            try
+            {
+                _ = workspace.CreatePlaybackSession(engine, new(replay, "source.krec"), saves, false);
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return true;
+            }
         }
 
-        check(rejected, "workspace rejects altered initial save before launching game");
         var video = await workspace.ExportVideoAsync(packed, engine, Path.Combine(output, "workspace-video.mp4"),
             2, 4, engine, null, CancellationToken.None);
         check(video.Frames == 3 && new FileInfo(video.Path).Length == 12 && File.ReadAllBytes(packed).AsSpan().SequenceEqual(original),

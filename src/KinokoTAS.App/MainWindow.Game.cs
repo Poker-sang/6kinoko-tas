@@ -183,7 +183,6 @@ public partial class MainWindow
             if (initial is null)
                 return;
 
-            RecordingWorkspace.VerifyInitial(initial, executable);
             if (!await ConfirmReplayEngine())
                 return;
 
