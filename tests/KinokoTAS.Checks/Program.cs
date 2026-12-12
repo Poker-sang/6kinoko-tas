@@ -1509,21 +1509,25 @@ internal static class Program
 
         editSession.Progress -= CancelSeek;
         Check(editSession.ReadState()!.Phase == "paused", "cancelled seek pauses engine at acknowledged boundary");
-        using var verifyCancel = new CancellationTokenSource();
-        try
+        foreach (var cancelAt in new[] { 3, edited.FrameCount })
         {
-            await editSession.ResimulateAsync(edited, new TestProgress(p =>
+            using var verifyCancel = new CancellationTokenSource();
+            try
             {
-                if (p is { Stage: "回放验证", Completed: >= 3 })
-                    verifyCancel.Cancel();
-            }), verifyCancel.Token);
-            throw new Exception("Verification cancellation ignored");
-        }
-        catch (OperationCanceledException)
-        {
+                await using var unexpected = await editSession.ResimulateAsync(edited, new TestProgress(p =>
+                {
+                    if (p.Stage == "回放验证" && p.Completed >= cancelAt)
+                        verifyCancel.Cancel();
+                }), verifyCancel.Token);
+                throw new Exception("Verification cancellation ignored");
+            }
+            catch (OperationCanceledException) when (verifyCancel.IsCancellationRequested)
+            {
+                Check(editSession.IsRunning && edited.EditCount == 6,
+                    $"cancelling verification at frame {cancelAt} preserves original and draft");
+            }
         }
 
-        Check(editSession.IsRunning && edited.EditCount == 6, "cancelling verification preserves original and draft");
         File.WriteAllText(Path.Combine(editSession.SessionDirectory, "initial", "fail-verification.dat"), "fixture");
         try
         {

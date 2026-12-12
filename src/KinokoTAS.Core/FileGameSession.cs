@@ -460,7 +460,7 @@ public sealed class FileGameSession : IGameSession
     }
 
     private async Task<SessionState> SendAsync(string verb, long arg, Func<SessionState, bool> predicate,
-        CancellationToken ct)
+        CancellationToken ct, TimeSpan? timeout = null)
     {
         await _commands.WaitAsync(ct);
         try
@@ -469,7 +469,7 @@ public sealed class FileGameSession : IGameSession
                 throw new IOException("游戏已退出，请查看会话日志。");
 
             var id = PublishCommand(verb, arg);
-            return await WaitAsync(s => s.Sequence == id && predicate(s), TimeSpan.FromMinutes(30), ct);
+            return await WaitAsync(s => s.Sequence == id && predicate(s), timeout ?? TimeSpan.FromSeconds(30), ct);
         }
         finally
         {
@@ -580,7 +580,7 @@ public sealed class FileGameSession : IGameSession
                 await EngineSpeedAsync(4, ct);
 
             await SendAsync(fast ? "seek" : "target", target, s => s.Completed == target && s.Phase.EndsWith("paused"),
-                ct);
+                ct, TimeSpan.FromMinutes(30));
         }
         catch (OperationCanceledException)
         {
@@ -594,6 +594,9 @@ public sealed class FileGameSession : IGameSession
             if (accelerated && IsRunning)
                 await EngineSpeedAsync(PlaybackSpeed, CancellationToken.None);
         }
+
+        // The final progress callback can cancel before the verified session is handed back.
+        ct.ThrowIfCancellationRequested();
     }
 
     private async Task SealPausedRecordingAsync(CancellationToken ct)
