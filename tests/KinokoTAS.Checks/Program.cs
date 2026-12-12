@@ -579,12 +579,15 @@ internal static class Program
             var portableWindow = CreateWindow();
             portableWindow.Show();
             WaitForUi(portableWindow.OpenPathAsync(isolatedDraft));
+            var movedDraft = Path.Combine(isolatedFolder, "moved.ktas");
+            File.Move(isolatedDraft, movedDraft);
+            File.Copy(path, isolatedDraft);
             var resavePortable = portableWindow.SaveDraftToAsync(Path.Combine(isolatedFolder, "exported.ktas"));
             Check(resavePortable.IsCompletedSuccessfully,
                 "opening and resaving moved draft needs no initial-folder picker");
             Check(
                 TasProject.Load(Path.Combine(isolatedFolder, "exported.ktas")).EmbeddedRecording!.Initial.ContainsKey(
-                    "marisaA.dat"), "editor resaved draft retains initial save without game session");
+                    "marisaA.dat"), "draft keeps its original initial save when the path is replaced");
             portableWindow.Hide();
             var pendingApply = window.Project;
             window.FindControl<Control>("ApplyEditsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -805,6 +808,7 @@ internal static class Program
                 closingWindow.FindControl<ListBox>("BookmarkList")!.Items.Cast<FrameBookmark>()
                     .SequenceEqual(savedPackage.Bookmarks), "packaged bookmarks override stale empty local cache");
             Check(!closingWindow.HasUnsavedChanges, "opening saved package starts clean");
+            File.Move(savePath, Path.Combine(output, "before-close-save.krec"));
             closingWindow.AddBookmarkAt(0, "退出前保存");
             closingWindow.Close();
             ClickSaveChoice(closingWindow, "PART_PrimaryButton");
@@ -815,8 +819,10 @@ internal static class Program
                 Thread.Sleep(5);
             }
 
-            Check(!closingWindow.IsVisible && RecordingPackage.Load(savePath).Bookmarks.Any(m => m.Name == "退出前保存"),
-                "save on exit writes bookmarks before closing");
+            var closedPackage = RecordingPackage.Load(savePath);
+            Check(!closingWindow.IsVisible && closedPackage.Bookmarks.Any(m => m.Name == "退出前保存") &&
+                  closedPackage.Initial["marisaA.dat"].SequenceEqual(savedPackage.Initial["marisaA.dat"]),
+                "save on exit retains the opened initial state and new bookmarks after the file moves");
             var cleanWindow = CreateWindow();
             cleanWindow.Show();
             WaitForUi(cleanWindow.OpenPathAsync(savePath));
@@ -875,7 +881,7 @@ internal static class Program
             shortcutWindow.Hide();
             var saveFailureWindow = CreateWindow();
             saveFailureWindow.Show();
-            WaitForUi(saveFailureWindow.OpenPathAsync(isolatedDraft));
+            WaitForUi(saveFailureWindow.OpenPathAsync(movedDraft));
             var saveFailureSession = new FileGameSession(fakeExe, Path.Combine(output, "save-failure-session"),
                 replayPath, Path.Combine(output, "initial"), new string('a', 64));
             WaitForUi(saveFailureWindow.AttachGameSessionAsync(saveFailureSession));

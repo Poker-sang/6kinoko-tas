@@ -82,6 +82,12 @@ public sealed class TasProject
             _frames.Add(new(frame, SourceMask(frame)));
     }
 
+    public TasProject(RecordingPackage package, string sourceName) : this(package.Replay, sourceName)
+    {
+        EmbeddedRecording = package;
+        EmbeddedBookmarks = package.Bookmarks;
+    }
+
     private uint SourceMask(int frame)
     {
         if (frame < 0)

@@ -90,18 +90,18 @@ public partial class MainWindow
 
     private (TasProject Project, string Cache, FrameBookmark[] Bookmarks) LoadDocument(string path)
     {
+        TasProject project;
         if (Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
-        {
-            var draft = TasProject.Load(path);
-            return (draft, BookmarkCache(draft.Source), draft.EmbeddedBookmarks!);
-        }
+            project = TasProject.Load(path);
+        else if (RecordingPackage.IsPackage(path))
+            project = new(RecordingPackage.Load(path), Path.GetFileName(path));
+        else
+            project = new(Replay.Load(path), Path.GetFileName(path));
 
-        var package = RecordingPackage.IsPackage(path) ? RecordingPackage.Load(path) : null;
-        var replay = package?.Replay ?? Replay.Load(path);
-        var cache = BookmarkCache(replay);
-        var marks = package?.Bookmarks ??
-                    RecordingLibrary.LoadBookmarks(File.Exists(cache) ? cache : path + ".bookmarks.json", replay.Count);
-        return (new TasProject(replay, Path.GetFileName(path)), cache, marks);
+        var cache = BookmarkCache(project.Source);
+        var marks = project.EmbeddedBookmarks ?? RecordingLibrary.LoadBookmarks(
+            File.Exists(cache) ? cache : path + ".bookmarks.json", project.FrameCount);
+        return (project, cache, marks);
     }
 
     private void PersistBookmarks()

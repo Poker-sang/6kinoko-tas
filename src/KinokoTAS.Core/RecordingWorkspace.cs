@@ -15,17 +15,22 @@ public sealed class RecordingWorkspace(string rootDirectory)
 
     private string Sessions => Path.Combine(rootDirectory, "sessions");
 
-    public string? FindInitialDirectory(string? source)
+    public string? FindInitialDirectory(string? source, TasProject? project = null)
     {
         if (source is null)
             return null;
 
-        RecordingPackage? package = null;
-        if (Path.GetExtension(source).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
+        // An open project's inputs and initial state must come from the same snapshot.
+        RecordingPackage? package;
+        if (project is not null)
+            package = project.EmbeddedRecording;
+        else if (Path.GetExtension(source).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
             package = TasProject.Load(source).EmbeddedRecording!;
         else if (Path.GetExtension(source).Equals(".krec", StringComparison.OrdinalIgnoreCase) &&
                  RecordingPackage.IsPackage(source))
             package = RecordingPackage.Load(source);
+        else
+            package = null;
 
         if (package is not null)
         {

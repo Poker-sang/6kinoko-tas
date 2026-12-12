@@ -145,9 +145,12 @@ public partial class MainWindow
         return _gameExe;
     }
 
-    private async Task<string?> InitialDirectory(string? replay)
+    private async Task<string?> InitialDirectory()
     {
-        var initial = _workspace.FindInitialDirectory(replay);
+        if (_game is not null)
+            return Path.Combine(_game.SessionDirectory, "initial");
+
+        var initial = _workspace.FindInitialDirectory(_sourcePath, Project);
         if (initial is not null)
             return initial;
 
@@ -179,7 +182,7 @@ public partial class MainWindow
             if (Project is null || Project.Source.Count == 0)
                 throw new InvalidOperationException("先打开一个非空录制。");
 
-            var initial = await InitialDirectory(_sourcePath);
+            var initial = await InitialDirectory();
             if (initial is null)
                 return;
 

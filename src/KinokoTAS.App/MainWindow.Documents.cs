@@ -129,9 +129,7 @@ public partial class MainWindow
         if (!Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("草稿必须使用 .ktas 扩展名。");
 
-        var initial = _game is not null
-            ? Path.Combine(_game.SessionDirectory, "initial")
-            : await InitialDirectory(_sourcePath);
+        var initial = await InitialDirectory();
         if (initial is null)
             return;
 
@@ -228,9 +226,7 @@ public partial class MainWindow
         if (Project?.InvalidFrom is not null)
             await ApplyEditsAsync();
 
-        var initial = _game is not null
-            ? Path.Combine(_game.SessionDirectory, "initial")
-            : await InitialDirectory(_sourcePath);
+        var initial = await InitialDirectory();
         if (initial is null)
             return;
 
