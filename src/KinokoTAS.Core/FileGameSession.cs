@@ -32,7 +32,6 @@ public sealed class FileGameSession : IGameSession
     private readonly string _executable, _root, _identity;
     private readonly InitialFile[] _initialFiles;
     private string? _playbackHash;
-    private int _playbackFrames;
     private TasProject? _editPlan;
 
     public double PlaybackSpeed { get; private set; } = 1;
@@ -44,6 +43,8 @@ public sealed class FileGameSession : IGameSession
     public event Action<SessionState>? Progress;
 
     public string? PlaybackSource { get; private set; }
+
+    internal int PlaybackFrames { get; private set; }
 
     public string CurrentRecordingPath => IsLive ? BranchPath : PlaybackSource ?? BranchPath;
 
@@ -105,7 +106,7 @@ public sealed class FileGameSession : IGameSession
     {
         PlaybackSource = path;
         _playbackHash = Convert.ToHexStringLower(SHA256.HashData(replay.Bytes.Span));
-        _playbackFrames = replay.Count;
+        PlaybackFrames = replay.Count;
     }
 
     private void VerifyPlaybackSource(Replay? loaded = null)
@@ -122,6 +123,18 @@ public sealed class FileGameSession : IGameSession
 
     public FileGameSession(string exe, string sessionRoot, string? replayPath, string initialDirectory,
         string replayIdentity, bool externalWindow = false, bool silent = false)
+        : this(exe, sessionRoot, replayPath, initialDirectory, replayIdentity, externalWindow, silent, null)
+    {
+    }
+
+    internal FileGameSession(string exe, string sessionRoot, Replay replay, string initialDirectory,
+        bool externalWindow, bool silent = false)
+        : this(exe, sessionRoot, null, initialDirectory, replay.Identity, externalWindow, silent, replay)
+    {
+    }
+
+    private FileGameSession(string exe, string sessionRoot, string? replayPath, string initialDirectory,
+        string replayIdentity, bool externalWindow, bool silent, Replay? replay)
     {
         ExternalWindow = externalWindow;
         Silent = silent;
@@ -148,8 +161,10 @@ public sealed class FileGameSession : IGameSession
         }
 
         if (replayPath is not null)
+            replay = LoadRecording(replayPath);
+
+        if (replay is not null)
         {
-            var replay = LoadRecording(replayPath);
             var source = Path.Combine(_root, "source.krec");
             SetPlaybackSource(source, replay);
             AtomicFile.Write(source, s => s.Write(replay.Bytes.Span));
@@ -157,7 +172,8 @@ public sealed class FileGameSession : IGameSession
 
         _initialFiles = InitialFiles(Path.Combine(_root, "initial"));
         File.WriteAllText(Path.Combine(_root, "session.json"),
-            JsonSerializer.Serialize(new SessionMetadata(1, _identity, EngineHash, replayPath ?? "", _initialFiles),
+            JsonSerializer.Serialize(
+                new SessionMetadata(1, _identity, EngineHash, replayPath ?? PlaybackSource ?? "", _initialFiles),
                 RecordingJsonContext.Default.SessionMetadata));
     }
 
@@ -262,8 +278,8 @@ public sealed class FileGameSession : IGameSession
         }
 
         await StartAsync(ct);
-        if (_playbackFrames > 0)
-            await SeekAsync(Math.Clamp(target - 1, 0, _playbackFrames - 1), ct);
+        if (PlaybackFrames > 0)
+            await SeekAsync(Math.Clamp(target - 1, 0, PlaybackFrames - 1), ct);
     }
 
     public async Task StartAsync(CancellationToken ct = default)
@@ -272,7 +288,7 @@ public sealed class FileGameSession : IGameSession
         if (_process is not null)
             throw new InvalidOperationException("会话已启动。");
 
-        if (PlaybackSource is not null && _playbackFrames == 0)
+        if (PlaybackSource is not null && PlaybackFrames == 0)
             throw new InvalidOperationException("空录制无法回放。");
 
         if (HashFile(_executable) != EngineHash)
@@ -567,7 +583,7 @@ public sealed class FileGameSession : IGameSession
 
         Input(mask);
         var paused = await PauseAsync(ct);
-        if (!IsLive && paused.Frame >= _playbackFrames)
+        if (!IsLive && paused.Frame >= PlaybackFrames)
             throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
 
         var target = paused.Frame + 1;
@@ -627,7 +643,7 @@ public sealed class FileGameSession : IGameSession
             throw new InvalidOperationException("尚无录制内容。");
 
         var target = frame + 1;
-        if (target > _playbackFrames)
+        if (target > PlaybackFrames)
             throw new ArgumentOutOfRangeException(nameof(frame));
 
         VerifyPlaybackSource();
@@ -691,7 +707,7 @@ public sealed class FileGameSession : IGameSession
     public async Task ReplayAllAsync(CancellationToken ct = default)
     {
         await SeekAsync(0, ct);
-        if (_playbackFrames > 1)
+        if (PlaybackFrames > 1)
             await ResumeAsync(PlaybackSpeed, ct);
     }
 

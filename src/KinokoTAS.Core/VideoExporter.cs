@@ -33,8 +33,7 @@ public static class VideoExporter
         if (session.ExternalWindow || !session.Silent || session.PlaybackSource is null)
             throw new ArgumentException("需要独立、静音的画面回放会话。");
 
-        var count = Replay.Load(session.PlaybackSource).Count;
-        if (first < 0 || last < first || last >= count)
+        if (first < 0 || last < first || last >= session.PlaybackFrames)
             throw new ArgumentOutOfRangeException(nameof(first));
 
         output = Path.GetFullPath(output);

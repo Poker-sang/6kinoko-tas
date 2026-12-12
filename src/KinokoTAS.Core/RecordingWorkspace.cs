@@ -17,6 +17,9 @@ public sealed class RecordingWorkspace(string rootDirectory)
 
     private string Sessions => Path.Combine(rootDirectory, "sessions");
 
+    private string NewSessionDirectory() => Path.Combine(Sessions,
+        "session-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
+
     public string? FindInitialDirectory(string? source, TasProject? project = null)
     {
         if (source is null)
@@ -58,27 +61,17 @@ public sealed class RecordingWorkspace(string rootDirectory)
             text += FileGameSession.HashFile(Path.Combine(Path.GetDirectoryName(executable)!, resource));
 
         var identity = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
-        return CreateSession(executable, null, initial, identity, externalWindow);
+        return new(executable, NewSessionDirectory(), null, initial, identity, externalWindow);
     }
 
     public FileGameSession CreatePlaybackSession(string executable, TasProject project, string initial,
         bool externalWindow)
     {
-        Directory.CreateDirectory(Sessions);
-        var source = Path.Combine(Sessions, "source-" + Guid.NewGuid().ToString("N") + ".krec");
-        project.ExportSource(source);
-        var session = CreateSession(executable, source, initial, project.Source.Identity, externalWindow);
+        var session = new FileGameSession(executable, NewSessionDirectory(), project.Source, initial, externalWindow);
         // Check the snapshot the child will actually use, after any confirmation dialog.
         VerifyInitial(initial, project.Source, executable, Path.Combine(session.SessionDirectory, "initial"));
         return session;
     }
-
-    private FileGameSession CreateSession(string executable, string? source, string initial, string identity,
-        bool externalWindow) =>
-        new(executable,
-            Path.Combine(Sessions,
-                "session-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]),
-            source, initial, identity, externalWindow);
 
     public static void VerifyInitial(string initial, Replay replay, string? executable = null, string? snapshot = null)
     {
@@ -143,10 +136,8 @@ public sealed class RecordingWorkspace(string rootDirectory)
         Directory.CreateDirectory(root);
         var initial = Path.Combine(root, "initial");
         package.ExtractInitial(initial);
-        var source = Path.Combine(root, "source.krec");
-        AtomicFile.Write(source, stream => stream.Write(package.Replay.Bytes.Span));
-        var session = new FileGameSession(executable, Path.Combine(root, "session"), source, initial,
-            package.Replay.Identity, false, true);
+        var session = new FileGameSession(executable, Path.Combine(root, "session"), package.Replay, initial,
+            externalWindow: false, silent: true);
         return await VideoExporter.ExportAsync(session, encoder, output, first, last, progress, token)
             .ConfigureAwait(false);
     }, token);
