@@ -554,8 +554,9 @@ internal static class Program
                 "redo insertion recovers newly added bookmark");
             window.Project.Undo();
             window.DeleteFrameRange(5, 5);
-            Check(markList.Items.OfType<FrameBookmark>().All(mark => mark.Name != layoutMark),
-                "deleting bookmark frame removes its mark");
+            Check(!window.Project.CanRedo &&
+                  markList.Items.OfType<FrameBookmark>().All(mark => mark.Name != layoutMark && mark.Name != insertedMark),
+                "deleting a frame drops the undone insertion and removes the deleted bookmarks");
             window.Project.Undo();
             Check(LayoutMarksAt(5) == 2, "undo deletion recovers both bookmarks at original frame");
             window.GetVisualDescendants().OfType<Expander>().Single().IsExpanded = true;

@@ -55,6 +55,8 @@ public sealed class TasProject
 
     public bool CanRedo => _redo.Count > 0 && !IsPainting;
 
+    internal object RedoBranch { get; private set; } = new();
+
     public int? InvalidFrom
     {
         get
@@ -187,7 +189,11 @@ public sealed class TasProject
     private void Remember(Action<bool> change)
     {
         _undo.Push(change);
-        _redo.Clear();
+        if (_redo.Count > 0)
+        {
+            _redo.Clear();
+            RedoBranch = new();
+        }
     }
 
     public void BeginPaint()
