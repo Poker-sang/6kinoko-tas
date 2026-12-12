@@ -320,21 +320,20 @@ public sealed class FileGameSession : IGameSession
         {
             var words = System.Text.Encoding.UTF8.GetString(ReadShared(Path.Combine(_bridge, "state.txt")))
                 .Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries);
-            if (words is not ["KTAS1", _, _, _, _])
+            if (words is not ["KTAS1", _, _, _, _] ||
+                !long.TryParse(words[1], out var sequence) || sequence < 0 ||
+                !long.TryParse(words[2], out var completed) || completed is < 0 or > Replay.MaxFrames ||
+                !long.TryParse(words[3], out var total) || total is < 0 or > Replay.MaxFrames)
                 return null;
 
-            _lastCompleted = long.Parse(words[2]);
-            return new(long.Parse(words[1]), _lastCompleted, long.Parse(words[3]), words[4]);
+            _lastCompleted = completed;
+            return new(sequence, completed, total, words[4]);
         }
         catch (FileNotFoundException)
         {
             return null;
         }
         catch (DirectoryNotFoundException)
-        {
-            return null;
-        }
-        catch (FormatException)
         {
             return null;
         }

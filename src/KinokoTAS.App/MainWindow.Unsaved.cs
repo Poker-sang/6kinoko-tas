@@ -31,11 +31,7 @@ public partial class MainWindow
                 var state = _game.ReadState();
                 return state is null || _savedLiveFrames != state.Completed;
             }
-            catch (IOException)
-            {
-                return true;
-            }
-            catch (UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 return true;
             }

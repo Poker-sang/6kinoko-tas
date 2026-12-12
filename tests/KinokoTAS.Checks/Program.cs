@@ -780,6 +780,14 @@ internal static class Program
                 Path.Combine(output, "initial"), new string('a', 64), true);
             WaitForUi(window.AttachGameSessionAsync(fresh));
             Check(window.Project is null, "new recording cannot inherit stale input draft");
+            WaitForUi(window.SaveRecordingToAsync(Path.Combine(output, "fresh.krec")));
+            var engineError = Path.Combine(Path.GetDirectoryName(fresh.BranchPath)!, "bridge", "error.txt");
+            File.WriteAllText(engineError, "synthetic recording error");
+            window.RefreshGameView();
+            Check(window.HasUnsavedChanges && window.Title!.Contains(" *") &&
+                  window.FindControl<TextBlock>("GameStatus")!.Text == "synthetic recording error",
+                "live engine failure keeps the unsaved warning and reports the error without breaking refresh");
+            File.Move(engineError, engineError + ".retained");
             WaitForUi(window.StopGameSessionAsync());
             window.Hide();
             window = CreateWindow();
@@ -1409,14 +1417,15 @@ internal static class Program
         Check(continued.Count == 4 && session.GameProcessId == liveProcess && continued.Held(2, 4) == 3 &&
               continued.Released(3, 4) && continued.Held(3, 5) == 1,
             "repeated snapshot preserves the playback prefix and the first live input after takeover");
-        var stateFile = Directory.GetFiles(session.SessionDirectory, "state.txt", SearchOption.AllDirectories)
-            .OrderBy(File.GetLastWriteTimeUtc).Last();
-        File.WriteAllText(Path.Combine(Path.GetDirectoryName(stateFile)!, "command.txt"), "999 stop 0\n");
+        var bridge = Path.Combine(Path.GetDirectoryName(session.BranchPath)!, "bridge");
+        File.WriteAllText(Path.Combine(bridge, "command.txt"), "999 stop 0\n");
         var exitDeadline = DateTime.UtcNow.AddSeconds(10);
         while (session.IsRunning && DateTime.UtcNow < exitDeadline)
             await Task.Delay(10);
 
         Check(!session.IsRunning, "external game close detected");
+        File.WriteAllText(Path.Combine(bridge, "state.txt"), "KTAS1 15 18446744073709551615 0 live-paused\n");
+        Check(session.ReadState() is null, "unrepresentable engine progress is ignored");
         await session.RestartAsync();
         Check(session.IsRunning && session.ReadState()?.Completed == 4 && !session.IsLive,
             "restart restores closed live recording at last completed frame");
