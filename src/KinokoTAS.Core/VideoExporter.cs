@@ -43,9 +43,8 @@ public static class VideoExporter
 
         var temporary = Path.Combine(Path.GetDirectoryName(output)!,
             $".{Path.GetFileNameWithoutExtension(output)}-{Guid.NewGuid():N}.partial.mp4");
-        Process? process = null;
-        Task<string>? errors = null;
-        try
+        VideoExportResult result;
+        await using (session)
         {
             progress?.Report(new(0, last - first + 1, first, "定位起始帧"));
             await session.StartAsync(ct);
@@ -69,37 +68,34 @@ public static class VideoExporter
                 start.ArgumentList.Add(arg);
 
             File.WriteAllLines(Path.Combine(session.SessionDirectory, "ffmpeg-arguments.txt"), start.ArgumentList);
-            process = Process.Start(start) ?? throw new IOException("FFmpeg 启动失败。");
-            errors = process.StandardError.ReadToEndAsync();
-            for (var frame = first; frame <= last; frame++)
+            using var process = Process.Start(start) ?? throw new IOException("FFmpeg 启动失败。");
+            var errors = process.StandardError.ReadToEndAsync();
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                if (frame != first)
-                    preview = await session.ReadVideoFrameAsync(frame, ct);
+                for (var frame = first; frame <= last; frame++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (frame != first)
+                        preview = await session.ReadVideoFrameAsync(frame, ct);
 
-                if (preview.Width != width || preview.Height != height)
-                    throw new InvalidDataException("导出期间画面尺寸变化。");
+                    if (preview.Width != width || preview.Height != height)
+                        throw new InvalidDataException("导出期间画面尺寸变化。");
 
-                await process.StandardInput.BaseStream.WriteAsync(preview.Pixels, ct);
-                progress?.Report(new(frame - first + 1, last - first + 1, frame, "编码画面"));
+                    await process.StandardInput.BaseStream.WriteAsync(preview.Pixels, ct);
+                    progress?.Report(new(frame - first + 1, last - first + 1, frame, "编码画面"));
+                }
+
+                process.StandardInput.Close();
+                await process.WaitForExitAsync(ct);
+                if (process.ExitCode != 0)
+                    throw new IOException("FFmpeg 编码失败：" + await errors);
+
+                if (!File.Exists(temporary) || new FileInfo(temporary).Length == 0)
+                    throw new IOException("FFmpeg 未生成视频。");
+
+                result = new(output, last - first + 1, width, height);
             }
-
-            process.StandardInput.Close();
-            await process.WaitForExitAsync(ct);
-            var diagnostic = await errors;
-            if (process.ExitCode != 0)
-                throw new IOException("FFmpeg 编码失败：" + diagnostic);
-
-            if (!File.Exists(temporary) || new FileInfo(temporary).Length == 0)
-                throw new IOException("FFmpeg 未生成视频。");
-
-            ct.ThrowIfCancellationRequested();
-            File.Move(temporary, output, true);
-            return new(output, last - first + 1, preview.Width, preview.Height);
-        }
-        finally
-        {
-            if (process is not null)
+            finally
             {
                 if (!process.HasExited)
                 {
@@ -107,14 +103,13 @@ public static class VideoExporter
                     await process.WaitForExitAsync();
                 }
 
-                if (errors is not null)
-                    File.WriteAllText(Path.Combine(session.SessionDirectory, "ffmpeg.log"), await errors);
-
-                process.Dispose();
+                File.WriteAllText(Path.Combine(session.SessionDirectory, "ffmpeg.log"), await errors);
             }
-
-            // Session artifacts and partial MP4 are retained for diagnosis.
-            await session.DisposeAsync();
         }
+
+        // Keep the original video and the partial output until all diagnostics and cleanup succeed.
+        ct.ThrowIfCancellationRequested();
+        File.Move(temporary, output, true);
+        return result;
     }
 }

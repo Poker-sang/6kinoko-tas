@@ -125,7 +125,7 @@ public sealed class RecordingWorkspace(string rootDirectory)
         package.ExtractInitial(initial);
         var source = Path.Combine(root, "source.krec");
         AtomicFile.Write(source, stream => stream.Write(package.Replay.Bytes.Span));
-        await using var session = new FileGameSession(executable, Path.Combine(root, "session"), source, initial,
+        var session = new FileGameSession(executable, Path.Combine(root, "session"), source, initial,
             package.Replay.Identity, false, true);
         return await VideoExporter.ExportAsync(session, encoder, output, first, last, progress, token)
             .ConfigureAwait(false);

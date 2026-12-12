@@ -1248,7 +1248,7 @@ internal static class Program
             if (p.Completed > 0)
                 frames.Add(p.Frame);
         }));
-        ReadOnlySpan<byte> expectedPixels = [3, 20, 30, 255, 4, 20, 30, 255, 5, 20, 30, 255];
+        byte[] expectedPixels = [3, 20, 30, 255, 4, 20, 30, 255, 5, 20, 30, 255];
         Check(result.Frames == 3 && frames.SequenceEqual([2, 3, 4]) &&
               File.ReadAllBytes(video).AsSpan().SequenceEqual(expectedPixels),
             "video export inclusive range and exact frame delivery (fake encoder)");
@@ -1287,6 +1287,21 @@ internal static class Program
             rejected && File.ReadAllText(failed) == "keep" && File
                 .ReadAllText(Path.Combine(output, "failed-video-session", "ffmpeg.log")).Contains("injected"),
             "encoder failure preserves destination and diagnostic");
+
+        await using var blocked = Session("blocked-video-log");
+        Directory.CreateDirectory(Path.Combine(blocked.SessionDirectory, "ffmpeg.log"));
+        try
+        {
+            await VideoExporter.ExportAsync(blocked, exe, video, 0, 1);
+            throw new Exception("unwritable encoder log was ignored");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Check(!blocked.IsRunning && File.ReadAllBytes(video).AsSpan().SequenceEqual(expectedPixels) &&
+                  Directory.EnumerateFiles(output, ".fake-video-*.partial.mp4").Any(),
+                "failed video log preserves the old video and partial output and stops the session");
+        }
+
         var encoder = VideoExporter.FindEncoder();
         if (encoder is not null)
         {
