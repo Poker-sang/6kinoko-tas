@@ -1601,6 +1601,26 @@ internal static class Program
         var edited = new TasProject(Replay.Load(replay), "edit.krec");
         edited.SetRange(0, 0, 4, false);
         edited.SetRange(5, 9, 1, false);
+        void ReplaceSourceAtPause(SessionState state)
+        {
+            if (state.Sequence > 0)
+                File.WriteAllBytes(editSession.PlaybackSource!, Fixture(180, new uint[180]));
+        }
+
+        editSession.Progress += ReplaceSourceAtPause;
+        try
+        {
+            await using var unexpected = await editSession.ResimulateAsync(edited);
+            throw new Exception("resimulation used a source replaced during pause");
+        }
+        catch (InvalidDataException)
+        {
+            Check(editSession.IsRunning && !Directory.EnumerateFiles(editDirectory, "edit-*.ktas").Any(),
+                "source replacement at pause is rejected before recording the edit plan");
+        }
+
+        editSession.Progress -= ReplaceSourceAtPause;
+        File.Copy(replay, editSession.PlaybackSource!, true);
         await using var result = await editSession.ResimulateAsync(edited);
         var generated = Replay.Load(result.PlaybackSource!);
         Check(

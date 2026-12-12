@@ -82,8 +82,8 @@ public sealed class FileGameSession : IGameSession
         }
     }
 
-    public FileGameSession ReopenBranch() =>
-        CreatePlaybackSession(BranchPath, _root + "-return-" + Guid.NewGuid().ToString("N")[..8], 1);
+    public FileGameSession ReopenBranch() => CreatePlaybackSession(BranchPath, LoadRecording(BranchPath),
+        _root + "-return-" + Guid.NewGuid().ToString("N")[..8], 1);
 
     public bool IsLive { get; private set; }
 
@@ -164,7 +164,7 @@ public sealed class FileGameSession : IGameSession
                 File.Copy(file, Path.Combine(_root, "initial", name));
         }
 
-        if (replayPath is not null)
+        if (replay is null && replayPath is not null)
             replay = LoadRecording(replayPath);
 
         if (replay is not null)
@@ -191,13 +191,15 @@ public sealed class FileGameSession : IGameSession
             throw new InvalidDataException("会话初始存档或配置已更改。");
     }
 
-    public FileGameSession CreatePlaybackSession(string replayPath) => CreatePlaybackSession(replayPath,
-        Path.Combine(Path.GetDirectoryName(_root)!, "session-" + Guid.NewGuid().ToString("N")), PlaybackSpeed);
+    public FileGameSession CreatePlaybackSession(string replayPath) =>
+        CreatePlaybackSession(replayPath, LoadRecording(replayPath));
 
-    private FileGameSession CreatePlaybackSession(string replayPath, string directory, double speed)
+    private FileGameSession CreatePlaybackSession(string replayPath, Replay replay, string? directory = null,
+        double? speed = null)
     {
+        directory ??= Path.Combine(Path.GetDirectoryName(_root)!, "session-" + Guid.NewGuid().ToString("N"));
         var session = new FileGameSession(_executable, directory, replayPath, Path.Combine(_root, "initial"),
-            _identity, ExternalWindow) { PlaybackSpeed = speed };
+            _identity, ExternalWindow, false, replay) { PlaybackSpeed = speed ?? PlaybackSpeed };
         if (session.EngineHash != EngineHash)
             throw new IOException("游戏程序发生变化，请重新创建会话。");
 
@@ -219,17 +221,18 @@ public sealed class FileGameSession : IGameSession
         if (IsLive)
             throw new InvalidOperationException("请先暂停录制并切换回放，再修改输入。");
 
-        if (PlaybackSource is null || !Replay.Load(PlaybackSource).Bytes.Span.SequenceEqual(project.Source.Bytes.Span))
+        if (PlaybackSource is null || project.Source.Sha256 != _playbackHash)
             throw new InvalidOperationException("输入草稿与当前会话来源不一致。");
 
         if (IsRunning)
             await PauseAsync(ct);
 
         ct.ThrowIfCancellationRequested();
+        VerifyPlaybackSource();
         var draft = Path.Combine(_root, "edit-" + Guid.NewGuid().ToString("N") + ".ktas");
         project.Save(draft, Path.Combine(_root, "initial"), bookmarks);
         var frozen = TasProject.Load(draft);
-        await using var generated = CreatePlaybackSession(PlaybackSource);
+        await using var generated = CreatePlaybackSession(PlaybackSource, project.Source);
         generated._editPlan = frozen;
         generated.Progress += s => progress?.Report(new("重新模拟", s.Completed, frozen.FrameCount));
         await generated.StartAsync(ct);
@@ -244,7 +247,7 @@ public sealed class FileGameSession : IGameSession
             if ((replay.Held(f, a) > 0) != frozen.Down(f, a))
                 throw new InvalidDataException($"重新模拟未执行预期输入：帧 {f}，动作 {a}。");
 
-        var verified = CreatePlaybackSession(result);
+        var verified = CreatePlaybackSession(result, replay);
         try
         {
             verified.Progress += ReportVerification;
