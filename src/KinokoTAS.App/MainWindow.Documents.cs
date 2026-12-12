@@ -96,17 +96,9 @@ public partial class MainWindow
         if (file?.TryGetLocalPath() is not { } path)
             return;
 
-        if (!Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
-        {
-            StatusLabel.Text = "项目必须使用 .ktas 扩展名。";
-            return;
-        }
-
         try
         {
             await SaveDraftToAsync(path);
-            StatusLabel.Text = "编辑草稿已导出（含初始存档和重点）：" + path + "；录制仍需用 Ctrl+S 保存为 .krec。";
-            Refresh();
         }
         catch (Exception ex)
         {
@@ -127,6 +119,8 @@ public partial class MainWindow
             return;
 
         Project.Save(path, initial, _bookmarks);
+        StatusLabel.Text = "编辑草稿已导出（含初始存档和重点）：" + path + "；录制仍需用 Ctrl+S 保存为 .krec。";
+        Refresh();
     }
 
     private async void ExportClick(object? s, RoutedEventArgs e)

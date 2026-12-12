@@ -25,11 +25,8 @@ public partial class MainWindow
 
     private void SaveSettings() => _settings.Write(new(_gameExe, EmbeddedOption.IsChecked == true, _ffmpegExe));
 
-    private async void ChangeGameClick(object? sender, RoutedEventArgs e) => await Operate(async () =>
-    {
-        _gameExe = null;
-        await PickGame();
-    });
+    private async void ChangeGameClick(object? sender, RoutedEventArgs e) =>
+        await Operate(() => PickGame(change: true));
 
     private void InitializeGamePanel()
     {
@@ -126,9 +123,9 @@ public partial class MainWindow
         }
     }
 
-    private async Task<string?> PickGame()
+    private async Task<string?> PickGame(bool change = false)
     {
-        if (_gameExe is not null && File.Exists(_gameExe))
+        if (!change && File.Exists(_gameExe))
             return _gameExe;
 
         var paths = await StorageProvider.OpenFilePickerAsync(new()
@@ -136,10 +133,10 @@ public partial class MainWindow
             Title = "选择游戏程序 kinoko_modern_gpu.exe（不是 .ktas 录制项目）",
             AllowMultiple = false
         });
-        if (paths.Count == 0)
+        if (paths.FirstOrDefault()?.TryGetLocalPath() is not { } path)
             return null;
 
-        _gameExe = paths[0].TryGetLocalPath();
+        _gameExe = path;
         SaveSettings();
         UpdateGamePath();
         return _gameExe;
