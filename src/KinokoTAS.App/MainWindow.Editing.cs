@@ -188,6 +188,7 @@ public partial class MainWindow
         SaveRecordingButton.IsEnabled = available && !HasEmptySourceEdits && (Project is not null || _game is not null);
         UndoButton.IsEnabled = available && Project?.CanUndo == true;
         RedoButton.IsEnabled = available && Project?.CanRedo == true;
+        HoldButton.IsEnabled = ReleaseButton.IsEnabled = Project?.FrameCount > 0;
         var unsaved = HasUnsavedChanges;
         var filename = RecordingSavePath is not null ? System.IO.Path.GetFileName(RecordingSavePath)
             : Project is not null || _game is not null ? "未命名录制.krec" : null;

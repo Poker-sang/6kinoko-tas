@@ -1004,12 +1004,15 @@ internal static class Program
                   string.IsNullOrEmpty(cleanWindow.FindControl<TextBlock>("FrameDetails")!.Text) &&
                   cleanWindow.FindControl<TextBlock>("EditWorkflowLabel")!.Text!.Contains("录制未保存"),
                 "clean empty draft clears stale frame details without claiming a saved krec");
+            var hold = cleanWindow.FindControl<Control>("HoldButton")!;
+            var release = cleanWindow.FindControl<Control>("ReleaseButton")!;
             cleanWindow.InsertEmptyFrames(0, 1);
             Check(!cleanWindow.FindControl<Control>("ApplyEditsButton")!.IsEnabled &&
                   !cleanWindow.FindControl<Control>("SaveRecordingButton")!.IsEnabled &&
-                  cleanWindow.FindControl<Control>("SaveButton")!.IsEnabled,
-                "edited empty source can be exported as a draft but cannot be applied or saved as a recording");
+                  cleanWindow.FindControl<Control>("SaveButton")!.IsEnabled && hold.IsEnabled && release.IsEnabled,
+                "frames added to an empty source can be edited and exported as a draft only");
             cleanWindow.Project!.Undo();
+            Check(!hold.IsEnabled && !release.IsEnabled, "undoing the first insertion disables range editing");
             cleanWindow.Close();
             cleanWindow.InsertEmptyFrames(0, 1);
             Dispatcher.UIThread.RunJobs();

@@ -20,7 +20,6 @@ public partial class MainWindow : Window
             field?.LayoutChanged += OnFrameLayoutChanged;
             Timeline.Project = value;
             SaveButton.IsEnabled = ExportButton.IsEnabled = value is not null;
-            HoldButton.IsEnabled = ReleaseButton.IsEnabled = value?.FrameCount > 0;
         }
     }
 
