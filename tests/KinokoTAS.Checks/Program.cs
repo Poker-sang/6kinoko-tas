@@ -870,6 +870,23 @@ internal static class Program
             WaitForUi(fresh.StopAsync());
             File.WriteAllText(staleState, savedState);
             Check(window.HasUnsavedChanges, "finished branch can contain more frames than the last progress report");
+            var freshManifest = Path.Combine(fresh.SessionDirectory, "session.json");
+            File.Move(freshManifest, freshManifest + ".retained");
+            var freshInitial = Path.Combine(fresh.SessionDirectory, "initial", "marisaA.dat");
+            var previousPackage = File.ReadAllBytes(window.RecordingSavePath!);
+            File.WriteAllText(freshInitial, "changed");
+            try
+            {
+                WaitForUi(window.SaveRecordingAsync());
+                throw new Exception("save accepted a changed initial file after the manifest moved");
+            }
+            catch (InvalidDataException)
+            {
+                Check(window.HasUnsavedChanges && File.ReadAllBytes(window.RecordingSavePath!).SequenceEqual(previousPackage),
+                    "the session snapshot protects the saved package even without its disk manifest");
+            }
+
+            File.WriteAllText(freshInitial, "original");
             WaitForUi(window.SaveRecordingAsync());
             Check(!window.HasUnsavedChanges && Replay.Load(window.RecordingSavePath!).Count == 2,
                 "saving after exit uses the finished branch even with stale progress");

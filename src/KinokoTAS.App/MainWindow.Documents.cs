@@ -146,15 +146,6 @@ public partial class MainWindow
         }
     }
 
-    private async Task<string?> InitialForSaveAsync(Replay replay)
-    {
-        var initial = await InitialDirectory();
-        if (initial is not null)
-            RecordingWorkspace.VerifyInitial(initial, replay);
-
-        return initial;
-    }
-
     public async Task SaveDraftToAsync(string path)
     {
         if (Project is null)
@@ -163,11 +154,11 @@ public partial class MainWindow
         if (!Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("草稿必须使用 .ktas 扩展名。");
 
-        var initial = await InitialForSaveAsync(Project.Source);
+        var initial = await InitialDirectory();
         if (initial is null)
             return;
 
-        Project.Save(path, initial, _bookmarks);
+        Project.Save(path, initial, _bookmarks, _game?.InitialSnapshot);
         StatusLabel.Text = "编辑草稿已导出（含初始存档和重点）：" + path + "；录制仍需用 Ctrl+S 保存为 .krec。";
         Refresh();
     }
@@ -270,11 +261,12 @@ public partial class MainWindow
             await ApplyEditsAsync();
 
         var replay = _game is not null ? await _game.CaptureRecordingAsync() : Project!.Source;
-        var initial = await InitialForSaveAsync(replay);
+        var initial = await InitialDirectory();
         if (initial is null)
             return;
 
-        RecordingPackage.Save(output, replay, initial, _bookmarks.Where(m => m.Frame < replay.Count));
+        RecordingPackage.Save(output, replay, initial, _bookmarks.Where(m => m.Frame < replay.Count),
+            _game?.InitialSnapshot);
         RecordingSavePath = output;
         _documentUnsaved = false;
         _saveRevision++;

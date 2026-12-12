@@ -106,13 +106,15 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
         return new(replay, manifest.Bookmarks, initial);
     }
 
-    public static void Save(string path, Replay replay, string initial, IEnumerable<FrameBookmark> bookmarks)
+    public static void Save(string path, Replay replay, string initial, IEnumerable<FrameBookmark> bookmarks,
+        IReadOnlyList<InitialFile>? expectedInitial = null)
     {
-        var package = Capture(replay, initial, bookmarks);
+        var package = Capture(replay, initial, bookmarks, expectedInitial);
         AtomicFile.Write(path, package.WriteTo);
     }
 
-    public static RecordingPackage Capture(Replay replay, string initial, IEnumerable<FrameBookmark> bookmarks)
+    public static RecordingPackage Capture(Replay replay, string initial, IEnumerable<FrameBookmark> bookmarks,
+        IReadOnlyList<InitialFile>? expectedInitial = null)
     {
         var saves = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var total = 0;
@@ -133,6 +135,10 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
             total += bytes.Length;
         }
 
+        // Check the bytes being packaged, even if the session manifest has been moved or replaced.
+        InitialFile[] Snapshot() => saves.OrderBy(file => file.Key, StringComparer.Ordinal)
+            .Select(file => new InitialFile(file.Key, Convert.ToHexStringLower(SHA256.HashData(file.Value)))).ToArray();
+        RecordingWorkspace.VerifyInitial(initial, replay, null, Snapshot, expectedInitial);
         return new(replay, [.. bookmarks], saves);
     }
 

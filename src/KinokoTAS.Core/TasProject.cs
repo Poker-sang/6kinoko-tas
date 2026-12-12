@@ -312,7 +312,8 @@ public sealed class TasProject
 
     public void Save(string path) => Save(path, null, null);
 
-    public void Save(string path, string? initial, IEnumerable<FrameBookmark>? bookmarks)
+    public void Save(string path, string? initial, IEnumerable<FrameBookmark>? bookmarks,
+        IReadOnlyList<InitialFile>? expectedInitial = null)
     {
         var marks = (bookmarks ?? EmbeddedBookmarks ?? []).ToArray();
         if (string.IsNullOrWhiteSpace(SourceName))
@@ -322,7 +323,7 @@ public sealed class TasProject
             throw new InvalidDataException("草稿重点无效。");
 
         var package = initial is not null
-            ? RecordingPackage.Capture(Source, initial, [])
+            ? RecordingPackage.Capture(Source, initial, [], expectedInitial)
             : new RecordingPackage(Source, [], EmbeddedRecording?.Initial ?? new());
         AtomicFile.Write(path, stream =>
         {

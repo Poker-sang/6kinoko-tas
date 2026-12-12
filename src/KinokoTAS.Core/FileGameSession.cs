@@ -33,11 +33,12 @@ public sealed record SessionMetadata(
 public sealed class FileGameSession : IGameSession
 {
     private readonly string _executable, _root, _identity;
-    private readonly InitialFile[] _initialFiles;
     private string? _playbackHash;
     private TasProject? _editPlan;
 
     public double PlaybackSpeed { get; private set; } = 1;
+
+    public IReadOnlyList<InitialFile> InitialSnapshot { get; }
 
     private bool Supports(string feature)
     {
@@ -177,20 +178,21 @@ public sealed class FileGameSession : IGameSession
             AtomicFile.Write(source, s => s.Write(replay.Bytes.Span));
         }
 
-        _initialFiles = InitialFiles(Path.Combine(_root, "initial"));
+        var files = InitialFiles(Path.Combine(_root, "initial"));
+        InitialSnapshot = Array.AsReadOnly(files);
         File.WriteAllText(Path.Combine(_root, "session.json"),
             JsonSerializer.Serialize(
-                new SessionMetadata(1, _identity, EngineHash, replayPath ?? PlaybackSource ?? "", _initialFiles),
+                new SessionMetadata(1, _identity, EngineHash, replayPath ?? PlaybackSource ?? "", files),
                 RecordingJsonContext.Default.SessionMetadata));
     }
 
-    private static InitialFile[] InitialFiles(string directory) =>
+    internal static InitialFile[] InitialFiles(string directory) =>
         Directory.GetFiles(directory).Order(StringComparer.Ordinal)
             .Select(p => new InitialFile(Path.GetFileName(p), HashFile(p))).ToArray();
 
-    private void VerifyInitialFiles(InitialFile[] files)
+    private void VerifyInitialFiles(IReadOnlyList<InitialFile> files)
     {
-        if (!_initialFiles.SequenceEqual(files))
+        if (!InitialSnapshot.SequenceEqual(files))
             throw new InvalidDataException("会话初始存档或配置已更改。");
     }
 
@@ -206,7 +208,7 @@ public sealed class FileGameSession : IGameSession
         if (session.EngineHash != EngineHash)
             throw new IOException("游戏程序发生变化，请重新创建会话。");
 
-        VerifyInitialFiles(session._initialFiles);
+        VerifyInitialFiles(session.InitialSnapshot);
         return session;
     }
 
@@ -233,7 +235,7 @@ public sealed class FileGameSession : IGameSession
         ct.ThrowIfCancellationRequested();
         VerifyPlaybackSource();
         var draft = Path.Combine(_root, "edit-" + Guid.NewGuid().ToString("N") + ".ktas");
-        project.Save(draft, Path.Combine(_root, "initial"), bookmarks);
+        project.Save(draft, Path.Combine(_root, "initial"), bookmarks, InitialSnapshot);
         var frozen = TasProject.Load(draft);
         await using var generated = CreatePlaybackSession(PlaybackSource, project.Source);
         generated._editPlan = frozen;

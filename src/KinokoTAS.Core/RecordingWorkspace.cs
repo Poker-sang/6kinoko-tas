@@ -69,26 +69,33 @@ public sealed class RecordingWorkspace(string rootDirectory)
     {
         var session = new FileGameSession(executable, NewSessionDirectory(), project.Source, initial, externalWindow);
         // Check the snapshot the child will actually use, after any confirmation dialog.
-        VerifyInitial(initial, project.Source, executable, Path.Combine(session.SessionDirectory, "initial"));
+        VerifyInitial(initial, project.Source, executable, () => session.InitialSnapshot);
         return session;
     }
 
-    public static void VerifyInitial(string initial, Replay replay, string? executable = null, string? snapshot = null)
+    public static void VerifyInitial(string initial, Replay replay, string? executable = null, string? snapshot = null) =>
+        VerifyInitial(initial, replay, executable, () => FileGameSession.InitialFiles(snapshot ?? initial));
+
+    internal static void VerifyInitial(string initial, Replay replay, string? executable,
+        Func<IReadOnlyList<InitialFile>> readSnapshot, IReadOnlyList<InitialFile>? expected = null)
     {
+        IReadOnlyList<InitialFile>? snapshot = null;
+        IReadOnlyList<InitialFile> Snapshot() => snapshot ??= readSnapshot();
+        if (expected is not null && !expected.SequenceEqual(Snapshot()))
+            throw new InvalidDataException("会话初始存档或配置已更改。");
+
         if (new DirectoryInfo(initial).Parent is not { } root)
             return;
 
         void VerifyFiles(IEnumerable<InitialFile> files)
         {
-            var directory = snapshot ?? initial;
-            var names = Directory.EnumerateFiles(directory).Select(Path.GetFileName)
-                .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            var hashes = Snapshot().ToDictionary(file => file.Path, file => file.Sha256,
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             foreach (var file in files)
-                if (file is null || !names.Remove(file.Path) ||
-                    FileGameSession.HashFile(Path.Combine(directory, file.Path)) != file.Sha256)
+                if (file?.Path is null || !hashes.Remove(file.Path, out var hash) || hash != file.Sha256)
                     throw new InvalidDataException("初始存档/配置校验失败。");
 
-            if (names.Count != 0)
+            if (hashes.Count != 0)
                 throw new InvalidDataException("初始存档包含清单以外的文件。");
         }
 
