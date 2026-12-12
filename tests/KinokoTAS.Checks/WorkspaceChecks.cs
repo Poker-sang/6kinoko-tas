@@ -65,9 +65,13 @@ internal static class WorkspaceChecks
             }
         }
 
+        var snapshot = RecordingPackage.Load(packed);
+        var moved = packed + ".moved";
+        File.Move(packed, moved);
         var video = await workspace.ExportVideoAsync(packed, engine, Path.Combine(output, "workspace-video.mp4"),
-            2, 4, engine, null, CancellationToken.None);
-        check(video.Frames == 3 && new FileInfo(video.Path).Length == 12 && File.ReadAllBytes(packed).AsSpan().SequenceEqual(original),
-            "workspace video export uses isolated saved package (synthetic encoder)");
+            2, 4, engine, null, CancellationToken.None, snapshot);
+        check(video.Frames == 3 && new FileInfo(video.Path).Length == 12 &&
+              File.ReadAllBytes(moved).AsSpan().SequenceEqual(original) && !File.Exists(packed),
+            "video export uses the selected snapshot even after the saved package moves");
     }
 }

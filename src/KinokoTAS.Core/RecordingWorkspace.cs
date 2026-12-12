@@ -128,9 +128,11 @@ public sealed class RecordingWorkspace(string rootDirectory)
     }
 
     public Task<VideoExportResult> ExportVideoAsync(string saved, string executable, string output, int first, int last,
-        string encoder, IProgress<VideoExportProgress>? progress, CancellationToken token) => Task.Run(async () =>
+        string encoder, IProgress<VideoExportProgress>? progress, CancellationToken token,
+        RecordingPackage? snapshot = null) => Task.Run(async () =>
     {
-        var package = RecordingPackage.Load(saved);
+        // The range dialog may have been open while the file was moved or replaced.
+        var package = snapshot ?? RecordingPackage.Load(saved);
         var root = Path.Combine(rootDirectory, "video-exports",
             "export-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
