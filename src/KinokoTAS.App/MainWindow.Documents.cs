@@ -115,6 +115,15 @@ public partial class MainWindow
         }
     }
 
+    private async Task<string?> InitialForSaveAsync()
+    {
+        var initial = await InitialDirectory();
+        if (initial is not null)
+            RecordingWorkspace.VerifyInitial(initial);
+
+        return initial;
+    }
+
     public async Task SaveDraftToAsync(string path)
     {
         if (Project is null)
@@ -123,7 +132,7 @@ public partial class MainWindow
         if (!Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("草稿必须使用 .ktas 扩展名。");
 
-        var initial = await InitialDirectory();
+        var initial = await InitialForSaveAsync();
         if (initial is null)
             return;
 
@@ -222,16 +231,10 @@ public partial class MainWindow
         if (Project?.InvalidFrom is not null)
             await ApplyEditsAsync();
 
-        var initial = await InitialDirectory();
+        var replay = _game is not null ? await _game.CaptureRecordingAsync() : Project!.Source;
+        var initial = await InitialForSaveAsync();
         if (initial is null)
             return;
-
-        Replay replay;
-        if (_game is not null)
-            replay = await _game.CaptureRecordingAsync();
-
-        else
-            replay = Project!.Source;
 
         RecordingPackage.Save(output, replay, initial, _bookmarks.Where(m => m.Frame < replay.Count));
         ShowSaved(output);

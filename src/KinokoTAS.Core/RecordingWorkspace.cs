@@ -80,7 +80,7 @@ public sealed class RecordingWorkspace(string rootDirectory)
                 "session-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]),
             source, initial, identity, externalWindow);
 
-    public static void VerifyInitial(string initial, string executable, string? snapshot = null)
+    public static void VerifyInitial(string initial, string? executable = null, string? snapshot = null)
     {
         if (Directory.GetParent(initial) is not { } root)
             return;
@@ -106,14 +106,17 @@ public sealed class RecordingWorkspace(string rootDirectory)
             VerifyFiles(json.RootElement.GetProperty("files").EnumerateArray().Select(entry =>
                 new InitialFile(entry.GetProperty("path").GetString()!, entry.GetProperty("sha256").GetString()!)));
 
-            foreach (var entry in json.RootElement.GetProperty("runtime").EnumerateArray())
+            if (executable is not null)
             {
-                var name = entry.GetProperty("path").GetString()!;
-                if (name.StartsWith("6kinoko_", StringComparison.OrdinalIgnoreCase) &&
-                    (Path.GetFileName(name) != name ||
-                     FileGameSession.HashFile(Path.Combine(Path.GetDirectoryName(executable)!, name)) !=
-                     entry.GetProperty("sha256").GetString()))
-                    throw new InvalidDataException("游戏资源与录制不匹配。");
+                foreach (var entry in json.RootElement.GetProperty("runtime").EnumerateArray())
+                {
+                    var name = entry.GetProperty("path").GetString()!;
+                    if (name.StartsWith("6kinoko_", StringComparison.OrdinalIgnoreCase) &&
+                        (Path.GetFileName(name) != name ||
+                         FileGameSession.HashFile(Path.Combine(Path.GetDirectoryName(executable)!, name)) !=
+                         entry.GetProperty("sha256").GetString()))
+                        throw new InvalidDataException("游戏资源与录制不匹配。");
+                }
             }
         }
 
