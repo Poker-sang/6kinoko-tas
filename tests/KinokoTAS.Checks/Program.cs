@@ -915,8 +915,10 @@ internal static class Program
                   cleanWindow.RecordingSavePath == savePath,
                 "invalid legacy bookmarks leave the open project and save destination intact");
             cleanWindow.Close();
+            cleanWindow.InsertEmptyFrames(0, 1);
             Dispatcher.UIThread.RunJobs();
-            Check(!cleanWindow.IsVisible, "clean close is deferred past original cancelled closing event");
+            Check(!cleanWindow.IsVisible && !cleanWindow.HasUnsavedChanges,
+                "deferred clean close blocks late edits after the save decision");
             var discardWindow = CreateWindow();
             discardWindow.Show();
             WaitForUi(discardWindow.OpenPathAsync(savePath));

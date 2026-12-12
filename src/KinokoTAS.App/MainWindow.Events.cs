@@ -77,6 +77,7 @@ public partial class MainWindow
 
         e.Cancel = true;
         _closePending = true;
+        _busy = true;
         try
         {
             Timeline.FinishPainting();
@@ -94,6 +95,8 @@ public partial class MainWindow
         finally
         {
             _closePending = false;
+            // Once confirmed, keep editing blocked until the posted Close actually runs.
+            _busy = _allowClose;
         }
     }
 

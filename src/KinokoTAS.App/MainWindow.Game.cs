@@ -78,7 +78,7 @@ public partial class MainWindow
     private async Task Operate(Func<Task> action)
     {
         Timeline.FinishPainting();
-        if (_gameCommand || _busy || _closePending)
+        if (_gameCommand || _busy)
             return;
 
         _gameCommand = true;
@@ -108,7 +108,7 @@ public partial class MainWindow
     {
         // Leave queued requests untouched during dialogs, seeks and save/edit
         // transactions. Operate guards reentrant timer ticks while awaiting IPC.
-        if (_gameCommand || _busy || _closePending || _seeking is not null || _dialogs.IsOpen)
+        if (_gameCommand || _busy || _seeking is not null || _dialogs.IsOpen)
             return;
 
         try

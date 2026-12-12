@@ -30,7 +30,7 @@ public partial class MainWindow
 
     private async void ExportVideoClick(object? sender, RoutedEventArgs args)
     {
-        if (_videoExport is not null || _dialogs.IsOpen)
+        if (_videoExport is not null || _dialogs.IsOpen || _busy || _gameCommand)
             return;
 
         try

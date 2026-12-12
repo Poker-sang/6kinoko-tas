@@ -14,7 +14,7 @@ public partial class MainWindow
 {
     private async Task OpenPicker()
     {
-        if (_busy || _gameCommand || _closePending)
+        if (_busy || _gameCommand)
             return;
 
         var files = await StorageProvider.OpenFilePickerAsync(new()
@@ -35,7 +35,7 @@ public partial class MainWindow
     public async Task OpenPathAsync(string path)
     {
         Timeline.FinishPainting();
-        if (_busy || _gameCommand || _closePending)
+        if (_busy || _gameCommand)
             return;
 
         _busy = true;
@@ -83,7 +83,7 @@ public partial class MainWindow
 
     private async Task SaveProject()
     {
-        if (Project is null || _busy || _gameCommand || _closePending)
+        if (Project is null || _busy || _gameCommand)
             return;
 
         var file = await StorageProvider.SaveFilePickerAsync(new()
