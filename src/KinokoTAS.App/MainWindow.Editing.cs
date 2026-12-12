@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Input;
@@ -24,18 +25,16 @@ public partial class MainWindow
     private Recovery CaptureRecovery() => new(_game!.PlaybackSource ?? throw new InvalidOperationException("先完成当前录制。"),
         Math.Max(0, checked((int) (_game.ReadState()?.Completed ?? 1) - 1)), [.. _bookmarks], Project);
 
-    private void AdoptSession(FileGameSession session)
+    private void AdoptSession(FileGameSession session, TasProject project)
     {
         _game = session;
-        _timelineSource = null;
         _liveTimeline = new();
         _preview.Reset();
         _orderedGameWindow = 0;
         GameImage.IsVisible = !session.ExternalWindow;
         ExternalHint.IsVisible = session.ExternalWindow;
         EmbeddedOption.IsEnabled = false;
-        UpdatePlaybackProject(preserveDraft: false);
-        Refresh();
+        SetPlaybackProject(session.PlaybackSource!, project);
         RefreshGameView();
     }
 
@@ -77,9 +76,11 @@ public partial class MainWindow
                 GameStatus.Text = _operationProgress;
                 EditWorkflowLabel.Text = _operationProgress;
             }), cancel.Token);
+            TasProject applied;
             try
             {
                 await next.SeekAsync(selectedFrame, cancel.Token);
+                applied = new TasProject(Replay.Load(next.PlaybackSource!), "当前录制.krec");
             }
             catch
             {
@@ -90,7 +91,7 @@ public partial class MainWindow
             // Only adopt the result after a second complete, checkpoint-verified playback.
             await old.DisposeAsync();
             _recoveries.Push(recovery);
-            AdoptSession(next);
+            AdoptSession(next, applied);
             PersistBookmarks();
             SelectFrame(selectedFrame);
             StatusLabel.Text = "编辑已应用并验证，已返回所选帧；尚未保存到文件，按 Ctrl+S 保存 .krec。";
@@ -113,38 +114,40 @@ public partial class MainWindow
         if (old.IsRunning)
             await old.PauseAsync(CancellationToken.None);
 
+        var restored = old.CreatePlaybackSession(saved.Path);
         using var cancel = new CancellationTokenSource();
         _seeking = cancel;
         _busy = true;
         _seekTarget = saved.Frame + 1;
-        var restored = old.CreatePlaybackSession(saved.Path);
         try
         {
+            var replay = Replay.Load(restored.PlaybackSource!);
+            if (saved.Draft is not null && !saved.Draft.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span))
+                throw new InvalidDataException("恢复副本已更改，与保留的草稿来源不一致。");
+
+            var project = saved.Draft ?? new TasProject(replay, "当前录制.krec");
             restored.Progress += Report;
             await restored.StartAsync(cancel.Token);
             await restored.SeekAsync(saved.Frame, cancel.Token);
-            restored.Progress -= Report;
             await old.DisposeAsync();
+            AdoptSession(restored, project);
             _recoveries.Pop();
-            AdoptSession(restored);
             _bookmarks.Clear();
             foreach (var mark in saved.Marks)
                 _bookmarks.Add(mark);
-
-            if (saved.Draft is not null && saved.Draft.Source.Bytes.Span.SequenceEqual(Project!.Source.Bytes.Span))
-                Project = saved.Draft;
 
             PersistBookmarks();
             Refresh();
             StatusLabel.Text = "已恢复上次覆盖前的录制、位置、书签及输入草稿；被替换的录制仍保留在会话目录。";
         }
-        catch
+        catch when (!ReferenceEquals(_game, restored))
         {
             await restored.DisposeAsync();
             throw;
         }
         finally
         {
+            restored.Progress -= Report;
             _busy = false;
             _seeking = null;
             _operationProgress = null;

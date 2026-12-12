@@ -26,17 +26,22 @@ public partial class MainWindow
         Timeline.LiveMasks = _liveTimeline.Masks;
     }
 
-    private void UpdatePlaybackProject(bool preserveDraft = true)
+    private void UpdatePlaybackProject()
     {
         if (_game?.PlaybackSource is not { } path || _timelineSource == path)
             return;
 
         var replay = Replay.Load(path);
-        // Connecting preserves the draft. Adopting a verified layout consumes it even for identical bytes.
-        if (!preserveDraft || Project is null || !Project.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span))
-            Project = new TasProject(replay, "当前录制.krec");
+        var project = Project is not null && Project.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span)
+            ? Project
+            : new TasProject(replay, "当前录制.krec");
+        SetPlaybackProject(path, project);
+    }
 
-        _bookmarkFile = BookmarkCache(replay);
+    private void SetPlaybackProject(string path, TasProject project)
+    {
+        Project = project;
+        _bookmarkFile = BookmarkCache(project.Source);
         _sourcePath = path;
         _timelineSource = path;
         Timeline.LiveMasks = null;

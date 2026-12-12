@@ -623,6 +623,36 @@ internal static class Program
             Check(timeline is { Playhead: 7, SelectedFrame: 7 },
                 "apply returns verified game to selected frame");
             Check(window.HasUnsavedChanges, "applied recording still requires saving to disk");
+            var recoveryPath = editingSession.PlaybackSource!;
+            var retainedPath = recoveryPath + ".original";
+            var appliedProcess = window.CurrentGameProcessId;
+            File.Move(recoveryPath, retainedPath);
+            try
+            {
+                WaitForUi(window.RestoreOverwriteAsync());
+                throw new Exception("missing recovery source was accepted");
+            }
+            catch (FileNotFoundException)
+            {
+                window.RefreshGameView();
+                Check(window.FindControl<Control>("RestoreOverwriteButton")!.IsEnabled &&
+                      !window.FindControl<Control>("CancelOperationButton")!.IsEnabled,
+                    "missing recovery source leaves retry available without a stale cancellation");
+            }
+
+            File.WriteAllBytes(recoveryPath, Fixture(20));
+            try
+            {
+                WaitForUi(window.RestoreOverwriteAsync());
+                throw new Exception("unrelated recovery source was accepted");
+            }
+            catch (InvalidDataException)
+            {
+                Check(window.CurrentGameProcessId == appliedProcess && window.Project.Source.Held(0, 4) == 0,
+                    "replaced recovery source cannot displace the active verified recording");
+            }
+
+            File.Move(retainedPath, recoveryPath, true);
             WaitForUi(window.RestoreOverwriteAsync());
             Check(window.Project.Source.Held(0, 4) == 1 && window.Project.EditCount == 1,
                 "restore recovers original and retained draft");
