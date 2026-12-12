@@ -1571,6 +1571,23 @@ internal static class Program
             "preview skips the displayed frame but accepts an earlier frame after rewinding");
         File.WriteAllText(Path.Combine(bridge, "state.txt"), "KTAS1 15 18446744073709551615 0 live-paused\n");
         Check(session.ReadState() is null, "unrepresentable engine progress is ignored");
+        var closedPath = session.BranchPath;
+        using var cancelRestart = new CancellationTokenSource();
+        void CancelRestart(SessionState state) => cancelRestart.Cancel();
+        session.Progress += CancelRestart;
+        try
+        {
+            await session.RestartAsync(cancelRestart.Token);
+            throw new Exception("restart ignored cancellation at the first frame");
+        }
+        catch (OperationCanceledException) when (cancelRestart.IsCancellationRequested)
+        {
+            Check(!session.IsRunning && session.IsLive && session.BranchPath == closedPath &&
+                  (await session.CaptureRecordingAsync()).Count == 4,
+                "cancelled restart leaves the finished live branch available for capture and retry");
+        }
+
+        session.Progress -= CancelRestart;
         await session.RestartAsync();
         Check(session.IsRunning && session.ReadState()?.Completed == 4 && !session.IsLive,
             "restart restores closed live recording at last completed frame");

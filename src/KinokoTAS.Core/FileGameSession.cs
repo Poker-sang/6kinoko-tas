@@ -346,6 +346,7 @@ public sealed class FileGameSession : IGameSession
 
         start.Environment["KINOKO_TRACE"] = "0";
         ct.ThrowIfCancellationRequested();
+        var previous = (_bridge, BranchPath, _lastCompleted, IsLive);
         _process = Process.Start(start) ?? throw new IOException("游戏进程启动失败。");
         _bridge = bridge;
         BranchPath = branch;
@@ -368,6 +369,10 @@ public sealed class FileGameSession : IGameSession
         catch
         {
             await DisposeAsync();
+            // A failed restart must not replace the retained branch with a partial first frame.
+            if (previous.BranchPath.Length > 0)
+                (_bridge, BranchPath, _lastCompleted, IsLive) = previous;
+
             throw;
         }
     }
