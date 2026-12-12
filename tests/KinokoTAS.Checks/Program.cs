@@ -755,6 +755,30 @@ internal static class Program
                 "cancel exit keeps window and unsaved contents");
             var replacement = new FileGameSession(fakeExe, Path.Combine(output, "ui-bad-replacement"), null,
                 Path.Combine(output, "initial"), new string('a', 64));
+            void ExitOnFirstFrame(SessionState state)
+            {
+                if (state.Phase != "live-paused")
+                    return;
+
+                var bridge = Path.Combine(Path.GetDirectoryName(replacement.BranchPath)!, "bridge");
+                File.WriteAllText(Path.Combine(bridge, "command.txt"), "999 stop 0\n");
+                if (!SpinWait.SpinUntil(() => !replacement.IsRunning, 5_000))
+                    throw new TimeoutException("replacement did not exit");
+            }
+
+            replacement.Progress += ExitOnFirstFrame;
+            try
+            {
+                WaitForUi(window.AttachGameSessionAsync(replacement));
+                throw new Exception("replacement attached after exiting during startup");
+            }
+            catch (IOException)
+            {
+                Check(replacement.ReadState()?.Phase == "live-paused" && window.RecordingSavePath == savePath,
+                    "stale startup acknowledgement cannot replace the previous recording");
+            }
+
+            replacement.Progress -= ExitOnFirstFrame;
             File.WriteAllText(Path.Combine(replacement.SessionDirectory, "initial", "marisaA.dat"), "changed");
             try
             {

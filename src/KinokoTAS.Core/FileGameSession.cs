@@ -359,6 +359,8 @@ public sealed class FileGameSession : IGameSession
                 await EngineSpeedAsync(PlaybackSpeed, ct);
 
             ct.ThrowIfCancellationRequested();
+            // A paused startup acknowledgement can outlive the child that wrote it.
+            RequireRunning();
         }
         catch
         {
@@ -528,6 +530,12 @@ public sealed class FileGameSession : IGameSession
         });
     }
 
+    private void RequireRunning()
+    {
+        if (!IsRunning)
+            throw new IOException("游戏已退出，请查看会话日志。");
+    }
+
     private async Task<SessionState> WaitAsync(Func<SessionState, bool> predicate, TimeSpan timeout,
         CancellationToken ct)
     {
@@ -542,9 +550,7 @@ public sealed class FileGameSession : IGameSession
             if (state is not null && predicate(state))
                 return state;
 
-            if (_process is null || _process.HasExited)
-                throw new IOException("游戏已退出，请查看会话日志。");
-
+            RequireRunning();
             await Task.Delay(10, ct);
         }
 
@@ -568,9 +574,7 @@ public sealed class FileGameSession : IGameSession
         await _commands.WaitAsync(ct);
         try
         {
-            if (!IsRunning)
-                throw new IOException("游戏已退出，请查看会话日志。");
-
+            RequireRunning();
             var id = PublishCommand(verb, arg);
             return await WaitAsync(s => s.Sequence == id && predicate(s), timeout ?? TimeSpan.FromSeconds(30), ct);
         }
