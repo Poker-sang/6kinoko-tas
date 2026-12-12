@@ -96,6 +96,7 @@ public partial class MainWindow
 
         var saved = RecordingSavePath ?? throw new InvalidOperationException("请先保存 .krec。");
         var executable = engine ?? _gameExe ?? throw new InvalidOperationException("请先选择游戏程序。");
+        output = RecordingOutputPath(output);
         using var cancel = new CancellationTokenSource();
         _videoExport = cancel;
         ExportVideoButton.IsEnabled = false;
