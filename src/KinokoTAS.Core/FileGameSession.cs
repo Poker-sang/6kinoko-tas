@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -286,7 +287,7 @@ public sealed class FileGameSession : IGameSession
     private static bool MailboxBusy(Exception error) => OperatingSystem.IsWindows()
                                                         && (error.HResult & 0xffff) is 5 or 32 or 33;
 
-    private static byte[] ReadShared(string path)
+    private static T ReadShared<T>(string path, Func<FileStream, T> read)
     {
         // Windows can reject opens while a shared file is delete-pending.
         // Retry only the known access/sharing errors, for at most 30 ms;
@@ -294,11 +295,9 @@ public sealed class FileGameSession : IGameSession
         for (var attempt = 0;; attempt++)
             try
             {
-                using var s = new FileStream(path, FileMode.Open, FileAccess.Read,
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
                     FileShare.ReadWrite | FileShare.Delete);
-                using var m = new MemoryStream();
-                s.CopyTo(m);
-                return m.ToArray();
+                return read(stream);
             }
             catch (IOException ex) when (attempt < 15 && MailboxBusy(ex))
             {
@@ -310,15 +309,20 @@ public sealed class FileGameSession : IGameSession
             }
     }
 
+    private static string ReadText(string path) => ReadShared(path, static stream =>
+    {
+        using var reader = new StreamReader(stream, leaveOpen: true);
+        return reader.ReadToEnd();
+    });
+
     public SessionState? ReadState()
     {
         if (File.Exists(Path.Combine(_bridge, "error.txt")))
-            throw new InvalidDataException(
-                System.Text.Encoding.UTF8.GetString(ReadShared(Path.Combine(_bridge, "error.txt"))));
+            throw new InvalidDataException(ReadText(Path.Combine(_bridge, "error.txt")));
 
         try
         {
-            var words = System.Text.Encoding.UTF8.GetString(ReadShared(Path.Combine(_bridge, "state.txt")))
+            var words = ReadText(Path.Combine(_bridge, "state.txt"))
                 .Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries);
             if (words is not ["KTAS1", _, _, _, _] ||
                 !long.TryParse(words[1], out var sequence) || sequence < 0 ||
@@ -339,21 +343,31 @@ public sealed class FileGameSession : IGameSession
         }
     }
 
-    public PreviewFrame? ReadPreview()
+    public PreviewFrame? ReadPreview(long displayed = -1)
     {
         try
         {
-            var data = ReadShared(Path.Combine(_bridge, "image.rgba"));
-            if (data.Length < 24 || !data.AsSpan(0, 8).SequenceEqual("KTASIMG1"u8))
-                return null;
+            return ReadShared<PreviewFrame?>(Path.Combine(_bridge, "image.rgba"), stream =>
+            {
+                Span<byte> header = stackalloc byte[24];
+                if (stream.ReadAtLeast(header, header.Length, false) != header.Length ||
+                    !header[..8].SequenceEqual("KTASIMG1"u8))
+                    return null;
 
-            var count = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(8));
-            int w = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(16)),
-                h = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(20));
-            if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || data.Length != 24 + (long) w * h * 4)
-                return null;
+                var count = BinaryPrimitives.ReadInt64LittleEndian(header[8..]);
+                if (count == displayed || count is < 0 or > Replay.MaxFrames)
+                    return null;
 
-            return new(count, w, h, data[24..]);
+                var width = BinaryPrimitives.ReadInt32LittleEndian(header[16..]);
+                var height = BinaryPrimitives.ReadInt32LittleEndian(header[20..]);
+                if (width is <= 0 or > 4096 || height is <= 0 or > 4096 ||
+                    stream.Length != header.Length + width * height * 4)
+                    return null;
+
+                var pixels = new byte[width * height * 4];
+                stream.ReadExactly(pixels);
+                return new(count, width, height, pixels);
+            });
         }
         catch (IOException)
         {
@@ -678,7 +692,7 @@ public sealed class FileGameSession : IGameSession
             string[] words;
             try
             {
-                words = System.Text.Encoding.UTF8.GetString(ReadShared(request.Path))
+                words = ReadText(request.Path)
                     .Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries);
             }
             catch (FileNotFoundException)

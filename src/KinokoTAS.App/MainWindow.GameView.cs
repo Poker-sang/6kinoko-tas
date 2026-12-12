@@ -61,7 +61,7 @@ public partial class MainWindow
 
             RefreshTimeline(state);
             RecordToggle.IsChecked = _game.IsLive;
-            _preview.Show(_game.ExternalWindow ? null : _game.ReadPreview());
+            _preview.Show(_game.ExternalWindow ? null : _game.ReadPreview(_preview.Completed));
 
             var phase = state.Phase switch
             {

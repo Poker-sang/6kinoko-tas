@@ -1436,6 +1436,10 @@ internal static class Program
             await Task.Delay(10);
 
         Check(!session.IsRunning, "external game close detected");
+        var preview = session.ReadPreview() ?? throw new Exception("missing last preview");
+        Check(session.ReadPreview(preview.Completed) is null &&
+              session.ReadPreview(preview.Completed + 1)?.Completed == preview.Completed,
+            "preview skips the displayed frame but accepts an earlier frame after rewinding");
         File.WriteAllText(Path.Combine(bridge, "state.txt"), "KTAS1 15 18446744073709551615 0 live-paused\n");
         Check(session.ReadState() is null, "unrepresentable engine progress is ignored");
         await session.RestartAsync();
