@@ -14,14 +14,21 @@ public partial class MainWindow : Window
     private bool _allowClose;
     private bool _busy;
     private string? _sourcePath;
-    private readonly EditorSettingsStore _settings = new();
-    private readonly RecordingWorkspace _workspace = new(AppContext.BaseDirectory);
+    private readonly EditorSettingsStore _settings;
+    private readonly RecordingWorkspace _workspace;
     private readonly GameInputState _input = new();
     private readonly EditorDialogService _dialogs;
     private readonly GamePreviewPresenter _preview;
 
-    public MainWindow()
+    public MainWindow() : this(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        AppContext.BaseDirectory)
     {
+    }
+
+    public MainWindow(string localApplicationData, string workspaceDirectory)
+    {
+        _settings = new(localApplicationData);
+        _workspace = new(workspaceDirectory);
         InitializeComponent();
         _dialogs = new(this);
         _preview = new(GameImage);

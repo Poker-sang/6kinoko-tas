@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -22,6 +23,21 @@ internal static class Program
             throw new Exception(name);
 
         Console.WriteLine("PASS " + name);
+    }
+
+    private static void WaitForUi(Task task, [CallerArgumentExpression(nameof(task))] string? operation = null)
+    {
+        var deadline = Environment.TickCount64 + 30_000;
+        while (!task.IsCompleted)
+        {
+            if (Environment.TickCount64 >= deadline)
+                throw new TimeoutException($"UI operation timed out: {operation}");
+
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+
+        task.GetAwaiter().GetResult();
     }
 
     private static void Reject(byte[] b, string name)
@@ -245,7 +261,10 @@ internal static class Program
             packedSession.StopAsync().GetAwaiter().GetResult();
             AppBuilder.Configure<App>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-            var window = new MainWindow();
+            var localApplicationData = Path.Combine(output, "profile");
+            MainWindow CreateWindow() => new(localApplicationData, output);
+
+            var window = CreateWindow();
             window.Show();
             Dispatcher.UIThread.RunJobs();
             var confirmation = window.ConfirmContentAsync("未保存的修改", "放弃未保存的输入草稿？原始录制不会被修改。", "放弃修改", "返回编辑");
@@ -290,14 +309,7 @@ internal static class Program
             }
 
             Check(cancellation is { IsCompletedSuccessfully: true, Result: false }, "dialog cancel returns false");
-            var open = window.OpenPathAsync(replayPath);
-            while (!open.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            open.GetAwaiter().GetResult();
+            WaitForUi(window.OpenPathAsync(replayPath));
             Dispatcher.UIThread.RunJobs();
             Check(window.Project?.Source.Count == 180, "UI loads source");
             var timeline = window.FindControl<TimelineControl>("Timeline")!;
@@ -330,13 +342,7 @@ internal static class Program
             window.PauseOnDeactivateAsync().GetAwaiter().GetResult();
             Check(!Directory.GetFiles(uiSession.SessionDirectory, "command.txt", SearchOption.AllDirectories).Any(),
                 "startup focus loss does not pause before first frame");
-            while (!connect.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            connect.GetAwaiter().GetResult();
+            WaitForUi(connect);
             if (OperatingSystem.IsWindows())
             {
                 var statePath = Directory.GetFiles(uiSession.SessionDirectory, "state.txt", SearchOption.AllDirectories)
@@ -378,14 +384,7 @@ internal static class Program
                 window.FindControl<Control>("PlayGameButton")!.IsVisible &&
                 !window.FindControl<Control>("PauseGameButton")!.IsVisible,
                 "paused session shows only playback command");
-            var addMark = window.AddBookmarkAsync("测试重点");
-            while (!addMark.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            addMark.GetAwaiter().GetResult();
+            WaitForUi(window.AddBookmarkAsync("测试重点"));
             Check(window.FindControl<ListBox>("BookmarkList")!.SelectedItem is FrameBookmark { Frame: 0 },
                 "bookmark captures completed game frame");
             string pointerName = "pointer-" + Path.GetFileName(output),
@@ -433,13 +432,7 @@ internal static class Program
             renameInput!.Text = renamedName;
             window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_PrimaryButton")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            while (!renameTask.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            renameTask.GetAwaiter().GetResult();
+            WaitForUi(renameTask);
             Check(
                 bookmarkList.SelectedItem is FrameBookmark { Frame: 12 } renamed &&
                 renamed.Name == renamedName, "bookmark rename preserves frame");
@@ -462,14 +455,7 @@ internal static class Program
                 screenshot.Save(Path.Combine(output, "editor.png"),
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
 
-            var stop = window.StopGameSessionAsync();
-            while (!stop.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            stop.GetAwaiter().GetResult();
+            WaitForUi(window.StopGameSessionAsync());
             window.Project.Undo();
             Check(window.Project.EditCount == 0, "UI undo");
             string layoutMark = "layout-" + Path.GetFileName(output),
@@ -506,14 +492,7 @@ internal static class Program
 
             var editingSession = new FileGameSession(fakeExe, Path.Combine(output, "ui-edit-session"), replayPath,
                 Path.Combine(output, "initial"), new string('a', 64));
-            var editConnect = window.AttachGameSessionAsync(editingSession);
-            while (!editConnect.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            editConnect.GetAwaiter().GetResult();
+            WaitForUi(window.AttachGameSessionAsync(editingSession));
             window.InsertEmptyFrames(3, 1);
             var blocked = false;
             try
@@ -562,14 +541,7 @@ internal static class Program
             Check(window.FindControl<CommandBarButton>("SaveRecordingButton")!.Label == "应用并保存录制",
                 "save clearly includes applying pending edits");
             var portableDraftPath = Path.Combine(output, "ui-portable.ktas");
-            var exportPortableDraft = window.SaveDraftToAsync(portableDraftPath);
-            while (!exportPortableDraft.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            exportPortableDraft.GetAwaiter().GetResult();
+            WaitForUi(window.SaveDraftToAsync(portableDraftPath));
             Check(
                 window.HasUnsavedChanges && window.Title!.Contains(" *") &&
                 !File.Exists(portableDraftPath + ".bookmarks.json"),
@@ -578,16 +550,9 @@ internal static class Program
             Directory.CreateDirectory(isolatedFolder);
             var isolatedDraft = Path.Combine(isolatedFolder, "portable.ktas");
             File.Copy(portableDraftPath, isolatedDraft);
-            var portableWindow = new MainWindow();
+            var portableWindow = CreateWindow();
             portableWindow.Show();
-            var openPortable = portableWindow.OpenPathAsync(isolatedDraft);
-            while (!openPortable.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            openPortable.GetAwaiter().GetResult();
+            WaitForUi(portableWindow.OpenPathAsync(isolatedDraft));
             var resavePortable = portableWindow.SaveDraftToAsync(Path.Combine(isolatedFolder, "exported.ktas"));
             Check(resavePortable.IsCompletedSuccessfully,
                 "opening and resaving moved draft needs no initial-folder picker");
@@ -611,14 +576,7 @@ internal static class Program
             Check(timeline is { Playhead: 7, SelectedFrame: 7 },
                 "apply returns verified game to selected frame");
             Check(window.HasUnsavedChanges, "applied recording still requires saving to disk");
-            var restore = window.RestoreOverwriteAsync();
-            while (!restore.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            restore.GetAwaiter().GetResult();
+            WaitForUi(window.RestoreOverwriteAsync());
             Check(window.Project.Source.Held(0, 4) == 1 && window.Project.EditCount == 1,
                 "restore recovers original and retained draft");
             window.Project.Undo();
@@ -628,14 +586,7 @@ internal static class Program
             Check(!window.FindControl<Control>("RestartGameButton")!.IsEnabled,
                 "game restart no longer doubles as timeline apply");
             var autoSavePath = Path.Combine(output, "auto-applied-save.krec");
-            var autoApplySave = window.SaveRecordingToAsync(autoSavePath);
-            while (!autoApplySave.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            autoApplySave.GetAwaiter().GetResult();
+            WaitForUi(window.SaveRecordingToAsync(autoSavePath));
             Check(
                 window.Project.Source.Held(1, 4) == 0 && window.Project.InvalidFrom is null &&
                 !window.Project.IsEdited(1, 4), "saving automatically applies and clears pending timeline edits");
@@ -649,50 +600,22 @@ internal static class Program
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
 
             var beforeCover = window.Project.Source.Bytes.ToArray();
-            var cover = window.ToggleRecordingAsync();
-            while (!cover.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            cover.GetAwaiter().GetResult();
+            WaitForUi(window.ToggleRecordingAsync());
             Check(window.FindControl<Border>("GamePanel")!.IsFocused, "record takeover focuses embedded game preview");
             Check(
                 !window.FindControl<Control>("PlayGameButton")!.IsVisible &&
                 window.FindControl<Control>("PauseGameButton")!.IsVisible,
                 "recording session shows only pause command");
             var savePath = Path.Combine(output, "ui-current-save.krec");
-            var saveLive = window.SaveRecordingToAsync(savePath);
-            while (!saveLive.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            saveLive.GetAwaiter().GetResult();
+            WaitForUi(window.SaveRecordingToAsync(savePath));
             Check(window.RecordingSavePath == Path.GetFullPath(savePath), "save destination retained");
             Check(RecordingPackage.Load(savePath).Replay.Count > 0, "live save produces complete package");
-            var saveAgain = window.SaveRecordingAsync();
-            while (!saveAgain.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            saveAgain.GetAwaiter().GetResult();
+            WaitForUi(window.SaveRecordingAsync());
             Check(window.RecordingSavePath == Path.GetFullPath(savePath),
                 "subsequent save reuses destination without picker");
             var beforeVideoProcess = window.CurrentGameProcessId;
             var beforeVideoBytes = File.ReadAllBytes(savePath);
-            var uiVideo = window.ExportVideoToAsync(Path.Combine(output, "ui-video.mp4"), 0, 0, fakeExe, fakeExe);
-            while (!uiVideo.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            uiVideo.GetAwaiter().GetResult();
+            WaitForUi(window.ExportVideoToAsync(Path.Combine(output, "ui-video.mp4"), 0, 0, fakeExe, fakeExe));
             Dispatcher.UIThread.RunJobs();
             Check(
                 beforeVideoProcess > 0 && window.CurrentGameProcessId == beforeVideoProcess &&
@@ -745,14 +668,7 @@ internal static class Program
 
             Check(window is { IsVisible: true, HasUnsavedChanges: true },
                 "cancel exit keeps window and unsaved contents");
-            var undoCover = window.RestoreOverwriteAsync();
-            while (!undoCover.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            undoCover.GetAwaiter().GetResult();
+            WaitForUi(window.RestoreOverwriteAsync());
             Check(window.Project.Source.Bytes.Span.SequenceEqual(beforeCover),
                 "record takeover undo restores whole source tail");
             // Shortcuts are routed through the preview, while text undo remains local.
@@ -769,55 +685,20 @@ internal static class Program
 
             Check(window.FindControl<TimelineControl>("Timeline")!.Playhead == 1, "F10 steps once with preview focus");
             window.KeyRelease(Key.F10, RawInputModifiers.None, PhysicalKey.F10, null);
-            var editingStop = window.StopGameSessionAsync();
-            while (!editingStop.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            editingStop.GetAwaiter().GetResult();
+            WaitForUi(window.StopGameSessionAsync());
             window.Project!.SetRange(0, 0, 4, false);
             var fresh = new FileGameSession(fakeExe, Path.Combine(output, "fresh-after-edits"), null,
                 Path.Combine(output, "initial"), new string('a', 64), true);
-            var newDoc = window.AttachGameSessionAsync(fresh);
-            while (!newDoc.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            newDoc.GetAwaiter().GetResult();
+            WaitForUi(window.AttachGameSessionAsync(fresh));
             Check(window.Project is null, "new recording cannot inherit stale input draft");
-            var freshStop = window.StopGameSessionAsync();
-            while (!freshStop.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            freshStop.GetAwaiter().GetResult();
+            WaitForUi(window.StopGameSessionAsync());
             window.Hide();
-            window = new MainWindow();
+            window = CreateWindow();
             window.Show();
             var externalSession = new FileGameSession(fakeExe, Path.Combine(output, "external-session"), null,
                 Path.Combine(output, "initial"), new string('a', 64), true);
-            var externalConnect = window.AttachGameSessionAsync(externalSession);
-            while (!externalConnect.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            externalConnect.GetAwaiter().GetResult();
-            var resume = externalSession.ResumeAsync(1, CancellationToken.None);
-            while (!resume.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            resume.GetAwaiter().GetResult();
+            WaitForUi(window.AttachGameSessionAsync(externalSession));
+            WaitForUi(externalSession.ResumeAsync(1, CancellationToken.None));
             var before = externalSession.ReadState()!.Sequence;
             window.PauseOnDeactivateAsync().GetAwaiter().GetResult();
             Check(externalSession.ReadState()!.Sequence == before,
@@ -845,14 +726,7 @@ internal static class Program
 
             Check(externalSession.ReadState()?.Phase == "live",
                 "play click survives refresh and resumes live recording");
-            var liveMark = window.AddBookmarkAsync("重新挑战");
-            while (!liveMark.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            liveMark.GetAwaiter().GetResult();
+            WaitForUi(window.AddBookmarkAsync("重新挑战"));
             window.RefreshGameView();
             // Resume now also awaits the focus bridge; live phase alone does not mean
             // the asynchronous click handler has released its command guard.
@@ -875,31 +749,10 @@ internal static class Program
 
             Check(externalSession.ReadState()?.Phase == "live",
                 "recording resumes after bookmark without changing recording mode");
-            var bookmarkPause = externalSession.PauseAsync(CancellationToken.None);
-            while (!bookmarkPause.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            bookmarkPause.GetAwaiter().GetResult();
+            WaitForUi(externalSession.PauseAsync(CancellationToken.None));
             var marked = (FrameBookmark) window.FindControl<ListBox>("BookmarkList")!.SelectedItem!;
-            var advance = externalSession.StepAsync(new bool[19], CancellationToken.None);
-            while (!advance.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            advance.GetAwaiter().GetResult();
-            var goBack = window.ReturnSelectedBookmarkAsync();
-            while (!goBack.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            goBack.GetAwaiter().GetResult();
+            WaitForUi(externalSession.StepAsync(new bool[19], CancellationToken.None));
+            WaitForUi(window.ReturnSelectedBookmarkAsync());
             Check(window.FindControl<NumericUpDown>("JumpFrame")!.Value == marked.Frame,
                 "live bookmark return saves then reopens at selected frame");
             Check(Replay.Load(externalSession.LastRecoveryPath!).Count > marked.Frame + 1,
@@ -907,66 +760,26 @@ internal static class Program
             window.RefreshGameView();
             Check(window.FindControl<TimelineControl>("Timeline")!.Playhead == marked.Frame,
                 "playhead follows seek independently of selection");
-            var overwrite = externalSession.TakeoverAsync();
-            while (!overwrite.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            overwrite.GetAwaiter().GetResult();
-            var newFrame = externalSession.StepAsync(new bool[19], CancellationToken.None);
-            while (!newFrame.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            newFrame.GetAwaiter().GetResult();
+            WaitForUi(externalSession.TakeoverAsync());
+            WaitForUi(externalSession.StepAsync(new bool[19], CancellationToken.None));
             window.RefreshGameView();
             Check(window.FindControl<TimelineControl>("Timeline")!.FrameCount == marked.Frame + 2,
                 "live timeline replaces old tail with new completed frames");
-            var all = window.ReplayAllAsync();
-            while (!all.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            all.GetAwaiter().GetResult();
+            WaitForUi(window.ReplayAllAsync());
             Check(!externalSession.IsLive, "replay all seals recording and starts playback without manual reopen");
-            var externalStop = window.StopGameSessionAsync();
-            while (!externalStop.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            externalStop.GetAwaiter().GetResult();
-            var closingWindow = new MainWindow();
+            WaitForUi(window.StopGameSessionAsync());
+            var closingWindow = CreateWindow();
             closingWindow.Show();
             var savedPackage = RecordingPackage.Load(savePath);
-            var staleCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "6kinokoTAS", "bookmarks",
+            var staleCache = Path.Combine(localApplicationData, "6kinokoTAS", "bookmarks",
                 Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(savedPackage.Replay.Bytes.Span)) +
                 ".json");
-            var previousCache = File.Exists(staleCache) ? File.ReadAllBytes(staleCache) : null;
             Directory.CreateDirectory(Path.GetDirectoryName(staleCache)!);
             File.WriteAllText(staleCache, "[]");
-            var closeOpen = closingWindow.OpenPathAsync(savePath);
-            while (!closeOpen.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            closeOpen.GetAwaiter().GetResult();
+            WaitForUi(closingWindow.OpenPathAsync(savePath));
             Check(
                 closingWindow.FindControl<ListBox>("BookmarkList")!.Items.Cast<FrameBookmark>()
                     .SequenceEqual(savedPackage.Bookmarks), "packaged bookmarks override stale empty local cache");
-            if (previousCache is not null)
-                File.WriteAllBytes(staleCache, previousCache);
-
             Check(!closingWindow.HasUnsavedChanges, "opening saved package starts clean");
             closingWindow.AddBookmarkAt(0, "退出前保存");
             closingWindow.Close();
@@ -980,29 +793,15 @@ internal static class Program
 
             Check(!closingWindow.IsVisible && RecordingPackage.Load(savePath).Bookmarks.Any(m => m.Name == "退出前保存"),
                 "save on exit writes bookmarks before closing");
-            var cleanWindow = new MainWindow();
+            var cleanWindow = CreateWindow();
             cleanWindow.Show();
-            var cleanOpen = cleanWindow.OpenPathAsync(savePath);
-            while (!cleanOpen.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            cleanOpen.GetAwaiter().GetResult();
+            WaitForUi(cleanWindow.OpenPathAsync(savePath));
             cleanWindow.Close();
             Dispatcher.UIThread.RunJobs();
             Check(!cleanWindow.IsVisible, "clean close is deferred past original cancelled closing event");
-            var discardWindow = new MainWindow();
+            var discardWindow = CreateWindow();
             discardWindow.Show();
-            var discardOpen = discardWindow.OpenPathAsync(savePath);
-            while (!discardOpen.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            discardOpen.GetAwaiter().GetResult();
+            WaitForUi(discardWindow.OpenPathAsync(savePath));
             var packageBeforeDiscard = File.ReadAllBytes(savePath);
             discardWindow.AddBookmarkAt(0, "放弃退出");
             discardWindow.Close();
@@ -1016,30 +815,16 @@ internal static class Program
 
             Check(!discardWindow.IsVisible && File.ReadAllBytes(savePath).SequenceEqual(packageBeforeDiscard),
                 "discard on exit leaves saved package untouched");
-            var shortcutWindow = new MainWindow();
+            var shortcutWindow = CreateWindow();
             shortcutWindow.Show();
             var shortcutSession = new FileGameSession(fakeExe, Path.Combine(output, "shortcut-session"), replayPath,
                 Path.Combine(output, "initial"), new string('a', 64), true);
-            var shortcutConnect = shortcutWindow.AttachGameSessionAsync(shortcutSession);
-            while (!shortcutConnect.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            shortcutConnect.GetAwaiter().GetResult();
+            WaitForUi(shortcutWindow.AttachGameSessionAsync(shortcutSession));
             var shortcutBridge = Directory
                 .GetFiles(shortcutSession.SessionDirectory, "state.txt", SearchOption.AllDirectories).Single();
             shortcutBridge = Path.GetDirectoryName(shortcutBridge)!;
             File.WriteAllText(Path.Combine(shortcutBridge, "shortcut-1.txt"), "KTASKEY1 1 toggle-recording\n");
-            var shortcutTakeover = shortcutWindow.ProcessGameRequestsAsync();
-            while (!shortcutTakeover.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            shortcutTakeover.GetAwaiter().GetResult();
+            WaitForUi(shortcutWindow.ProcessGameRequestsAsync());
             Check(shortcutSession.IsLive && shortcutSession.ReadState()?.Phase == "live",
                 "game F8 request invokes editor takeover and resumes recording");
             Check(!File.Exists(Path.Combine(shortcutBridge, "shortcut-1.txt")), "game shortcut is consumed once");
@@ -1047,49 +832,21 @@ internal static class Program
             noRepeat.GetAwaiter().GetResult();
             Check(shortcutSession.IsLive, "polling consumed shortcut does not toggle twice");
             File.WriteAllText(Path.Combine(shortcutBridge, "shortcut-2.txt"), "KTASKEY1 2 toggle-recording\n");
-            var shortcutPlayback = shortcutWindow.ProcessGameRequestsAsync();
-            while (!shortcutPlayback.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            shortcutPlayback.GetAwaiter().GetResult();
+            WaitForUi(shortcutWindow.ProcessGameRequestsAsync());
             Check(
                 !shortcutSession.IsLive && shortcutSession.ReadState()?.Phase == "paused" &&
                 shortcutSession.LastRecoveryPath is not null,
                 "game F8 seals recording and returns to playback with recovery retained");
             Check(File.ReadAllBytes(replayPath).SequenceEqual(data),
                 "game shortcut takeover leaves original recording unchanged");
-            var shortcutStop = shortcutWindow.StopGameSessionAsync();
-            while (!shortcutStop.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            shortcutStop.GetAwaiter().GetResult();
+            WaitForUi(shortcutWindow.StopGameSessionAsync());
             shortcutWindow.Hide();
-            var saveFailureWindow = new MainWindow();
+            var saveFailureWindow = CreateWindow();
             saveFailureWindow.Show();
-            var saveFailureOpen = saveFailureWindow.OpenPathAsync(replayPath);
-            while (!saveFailureOpen.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            saveFailureOpen.GetAwaiter().GetResult();
+            WaitForUi(saveFailureWindow.OpenPathAsync(replayPath));
             var saveFailureSession = new FileGameSession(fakeExe, Path.Combine(output, "save-failure-session"),
                 replayPath, Path.Combine(output, "initial"), new string('a', 64));
-            var saveFailureConnect = saveFailureWindow.AttachGameSessionAsync(saveFailureSession);
-            while (!saveFailureConnect.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            saveFailureConnect.GetAwaiter().GetResult();
+            WaitForUi(saveFailureWindow.AttachGameSessionAsync(saveFailureSession));
             var failFlag = Path.Combine(saveFailureSession.SessionDirectory, "initial", "fail-verification.dat");
             File.WriteAllText(failFlag, "fixture");
             saveFailureWindow.Project!.SetRange(1, 1, 4, false);
@@ -1097,17 +854,10 @@ internal static class Program
             var protectedSave = Path.Combine(output, "protected-existing-save.krec");
             File.Copy(savePath, protectedSave);
             var protectedBytes = File.ReadAllBytes(protectedSave);
-            var failSave = saveFailureWindow.SaveRecordingToAsync(protectedSave);
-            while (!failSave.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
             var saveRejected = false;
             try
             {
-                failSave.GetAwaiter().GetResult();
+                WaitForUi(saveFailureWindow.SaveRecordingToAsync(protectedSave));
             }
             catch (InvalidDataException)
             {
@@ -1121,14 +871,7 @@ internal static class Program
                 saveFailureWindow.Title!.Contains(" *") && saveFailureSession.IsRunning,
                 "failed save retains draft, live session and unsaved star");
             File.Delete(failFlag);
-            var retrySave = saveFailureWindow.SaveRecordingToAsync(protectedSave);
-            while (!retrySave.IsCompleted)
-            {
-                Dispatcher.UIThread.RunJobs();
-                Thread.Sleep(5);
-            }
-
-            retrySave.GetAwaiter().GetResult();
+            WaitForUi(saveFailureWindow.SaveRecordingToAsync(protectedSave));
             Check(RecordingPackage.Load(protectedSave).Replay.Held(1, 4) == 0 && !saveFailureWindow.HasUnsavedChanges,
                 "retry applies pending edits and saves playable krec");
             saveFailureWindow.Project!.SetRange(2, 2, 4, false);

@@ -1,12 +1,11 @@
-using System;
 using System.IO;
 using System.Text.Json;
 
 namespace KinokoTAS.App.Services;
 
-internal sealed class EditorSettingsStore
+internal sealed class EditorSettingsStore(string localApplicationData)
 {
-    public string Path { get; } = ResolvePath();
+    public string Path { get; } = ResolvePath(localApplicationData);
 
     public EditorSettings? Read()
     {
@@ -28,9 +27,8 @@ internal sealed class EditorSettingsStore
         File.WriteAllText(Path, JsonSerializer.Serialize(settings, SettingsJsonContext.Default.EditorSettings));
     }
 
-    private static string ResolvePath()
+    private static string ResolvePath(string root)
     {
-        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var current = System.IO.Path.Combine(root, "6kinokoTAS");
         var legacy = System.IO.Path.Combine(root, "KinokoTAS");
         if (!Directory.Exists(current) && Directory.Exists(legacy))
