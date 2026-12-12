@@ -91,11 +91,7 @@ public partial class MainWindow
         e.Handled = true;
     }
 
-    private void GameLostFocus(object? s, RoutedEventArgs e)
-    {
-        _input.Clear();
-        _game?.Input(0);
-    }
+    private void GameLostFocus(object? s, RoutedEventArgs e) => ReleaseGameInput();
 
     private async void NewRecordingClick(object? s, RoutedEventArgs e) => await Operate(NewRecordingAsync);
 }

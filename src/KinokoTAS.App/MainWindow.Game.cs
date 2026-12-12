@@ -51,20 +51,25 @@ public partial class MainWindow
         };
     }
 
-    public async Task PauseOnDeactivateAsync()
+    private void ReleaseGameInput()
     {
         _input.Clear();
-        var active = _game;
-        if (active is null)
-            return;
-
-        if (active.ExternalWindow)
+        try
         {
-            active.Input(0);
-            return;
+            _game?.Input(0);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            GameStatus.Text = ex.Message;
+        }
+    }
 
-        active.Input(0);
+    public async Task PauseOnDeactivateAsync()
+    {
+        ReleaseGameInput();
+        if (_game is not { ExternalWindow: false, IsRunning: true } active)
+            return;
+
         try
         {
             await active.PauseAsync(CancellationToken.None);

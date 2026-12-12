@@ -425,6 +425,16 @@ internal static class Program
 
                     Check(reported, "persistent mailbox access conflict remains visible after bounded retries");
                 }
+
+                window.FindControl<Border>("GamePanel")!.Focus();
+                window.RefreshGameView();
+                var inputPath = Path.Combine(Path.GetDirectoryName(statePath)!, "input.txt");
+                var sequence = uiSession.ReadState()!.Sequence;
+                using var heldInput = File.Open(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                window.FindControl<TextBox>("BookmarkName")!.Focus();
+                WaitForUi(window.PauseOnDeactivateAsync());
+                Check(uiSession.ReadState()!.Sequence > sequence,
+                    "blocked input release on focus loss still lets the embedded session acknowledge pause");
             }
 
             WaitForPreview(window);
