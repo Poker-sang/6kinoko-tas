@@ -134,8 +134,12 @@ public sealed class FileGameSession : IGameSession
         Path.Combine(Path.GetDirectoryName(_root)!, "session-" + Guid.NewGuid().ToString("N")), replayPath,
         Path.Combine(_root, "initial"), _identity, ExternalWindow) { PlaybackSpeed = PlaybackSpeed };
 
-    public async Task<FileGameSession> ResimulateAsync(TasProject project,
-        IProgress<SimulationProgress>? progress = null, CancellationToken ct = default)
+    public Task<FileGameSession> ResimulateAsync(TasProject project,
+        IProgress<SimulationProgress>? progress = null, CancellationToken ct = default) =>
+        ResimulateAsync(project, project.EmbeddedBookmarks ?? [], progress, ct);
+
+    public async Task<FileGameSession> ResimulateAsync(TasProject project, IReadOnlyList<FrameBookmark> bookmarks,
+        IProgress<SimulationProgress>? progress, CancellationToken ct)
     {
         if (project.InvalidFrom is null)
             throw new InvalidOperationException("没有待执行的输入修改。");
@@ -150,7 +154,7 @@ public sealed class FileGameSession : IGameSession
             await PauseAsync(ct);
 
         var draft = Path.Combine(_root, "edit-" + Guid.NewGuid().ToString("N") + ".ktas");
-        project.Save(draft, Path.Combine(_root, "initial"), null);
+        project.Save(draft, Path.Combine(_root, "initial"), bookmarks);
         var frozen = TasProject.Load(draft);
         await using var generated = CreatePlaybackSession(PlaybackSource);
         generated._editPlan = frozen;
@@ -251,7 +255,11 @@ public sealed class FileGameSession : IGameSession
         if (Silent)
             start.Environment["SDL_AUDIO_DRIVER"] = "dummy";
 
-        start.Environment.Remove("KINOKO_REPLAY_MODE");
+        _ = start.Environment.Remove("KINOKO_REPLAY_MODE");
+        // The engine cannot protect the editor's original package from an inherited log path.
+        if (start.Environment.ContainsKey("KINOKO_REPLAY_DETAILS"))
+            start.Environment["KINOKO_REPLAY_DETAILS"] = Path.Combine(_run, "replay-details.log");
+
         start.Environment["KINOKO_TRACE"] = "0";
         _process = Process.Start(start) ?? throw new IOException("游戏进程启动失败。");
         try
@@ -509,20 +517,29 @@ public sealed class FileGameSession : IGameSession
 
     public async Task SeekAsync(long frame, CancellationToken ct = default)
     {
+        if (frame is < 0 or >= Replay.MaxFrames)
+            throw new ArgumentOutOfRangeException(nameof(frame));
+
         if (IsLive)
-            await SealLiveAsync(ct);
+        {
+            // Validate against the acknowledged prefix before finalizing a live recording.
+            var boundary = await PauseAsync(ct);
+            if (frame >= boundary.Frame)
+                throw new ArgumentOutOfRangeException(nameof(frame));
+
+            await SealPausedRecordingAsync(ct);
+        }
 
         if (PlaybackSource is null)
             throw new InvalidOperationException("尚无录制内容。");
 
         var target = frame + 1;
         var replay = Replay.Load(PlaybackSource);
-        if (target < 1 || target > replay.Count)
+        if (target > replay.Count)
             throw new ArgumentOutOfRangeException(nameof(frame));
 
-        await PauseAsync(ct);
-        var state = ReadState()!;
-        if (state.Completed > target)
+        var paused = await PauseAsync(ct);
+        if (paused.Frame > target)
         {
             await StopAsync();
             await StartAsync(ct);
@@ -557,12 +574,8 @@ public sealed class FileGameSession : IGameSession
         }
     }
 
-    private async Task SealLiveAsync(CancellationToken ct)
+    private async Task SealPausedRecordingAsync(CancellationToken ct)
     {
-        if (!IsLive)
-            return;
-
-        await PauseAsync(ct);
         var saved = await StopAsync();
         LastRecoveryPath = saved;
         PlaybackSource = saved;
@@ -574,10 +587,9 @@ public sealed class FileGameSession : IGameSession
         if (!IsLive)
             return;
 
-        await PauseAsync(ct);
-        var frame = ReadState()!.Completed - 1;
-        await SealLiveAsync(ct);
-        await SeekAsync(Math.Max(0, frame), ct);
+        var paused = await PauseAsync(ct);
+        await SealPausedRecordingAsync(ct);
+        await SeekAsync(Math.Max(0, paused.Frame - 1), ct);
     }
 
     public async Task ReplayAllAsync(CancellationToken ct = default)

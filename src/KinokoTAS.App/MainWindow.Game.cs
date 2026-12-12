@@ -81,7 +81,7 @@ public partial class MainWindow
     private async Task Operate(Func<Task> action)
     {
         Timeline.FinishPainting();
-        if (_gameCommand)
+        if (_gameCommand || _busy || _closePending)
             return;
 
         _gameCommand = true;
@@ -111,7 +111,7 @@ public partial class MainWindow
     {
         // Leave queued requests untouched during dialogs, seeks and save/edit
         // transactions. Operate guards reentrant timer ticks while awaiting IPC.
-        if (_gameCommand || _busy || _seeking is not null || _dialogs.IsOpen)
+        if (_gameCommand || _busy || _closePending || _seeking is not null || _dialogs.IsOpen)
             return;
 
         try
@@ -195,7 +195,7 @@ public partial class MainWindow
 
     public async Task AttachGameSessionAsync(FileGameSession session)
     {
-        await EndGame(false);
+        await StopGameSessionAsync();
         _recoveries.Clear();
         GameStatus.Text = "启动引擎，等待首帧…";
         _preview.Reset();
@@ -215,6 +215,7 @@ public partial class MainWindow
 
         if (session.IsLive)
         {
+            _bookmarkLayouts.Clear();
             RecordingSavePath = null;
             _lastSaved = null;
             OpenSavedButton.IsEnabled = false;
@@ -263,9 +264,7 @@ public partial class MainWindow
             });
     }
 
-    public Task StopGameSessionAsync() => EndGame(false);
-
-    private async Task EndGame(bool load)
+    public async Task StopGameSessionAsync()
     {
         if (_game is null)
             return;
@@ -279,14 +278,17 @@ public partial class MainWindow
             var branch = old.CurrentRecordingPath;
             await old.StopAsync();
             var savedReplay = Replay.Load(branch);
-            var retained = _bookmarks.Where(m => m.Frame < savedReplay.Count).ToArray();
-            RecordingLibrary.SaveBookmarks(BookmarkCache(savedReplay), retained);
-            RecordingLibrary.SaveBookmarks(branch + ".bookmarks.json", retained);
+            // Structural draft positions do not belong to the unchanged source.
+            if (Project?.HasLayoutChanges != true)
+            {
+                var retained = _bookmarks.Where(m => m.Frame < savedReplay.Count).ToArray();
+                RecordingLibrary.SaveBookmarks(BookmarkCache(savedReplay), retained);
+                RecordingLibrary.SaveBookmarks(branch + ".bookmarks.json", retained);
+            }
+
             EngineLabel.Text = "录制已保存";
             GameStatus.Text = branch;
             ShowSaved(branch);
-            if (load)
-                await OpenPathAsync(branch);
         }
         finally
         {

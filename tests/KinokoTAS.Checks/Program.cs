@@ -264,6 +264,9 @@ internal static class Program
             var localApplicationData = Path.Combine(output, "profile");
             MainWindow CreateWindow() => new(localApplicationData, output);
 
+            string BookmarkCache(Replay source) => Path.Combine(localApplicationData, "6kinokoTAS", "bookmarks",
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source.Bytes.Span)) + ".json");
+
             var window = CreateWindow();
             window.Show();
             Dispatcher.UIThread.RunJobs();
@@ -455,23 +458,33 @@ internal static class Program
                 screenshot.Save(Path.Combine(output, "editor.png"),
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
 
+            var sourceCache = BookmarkCache(replay);
+            var beforeLayout = File.ReadAllBytes(sourceCache);
+            window.InsertEmptyFrames(0, 1);
             WaitForUi(window.StopGameSessionAsync());
+            Check(File.ReadAllBytes(sourceCache).SequenceEqual(beforeLayout) &&
+                  !File.Exists(uiSession.PlaybackSource + ".bookmarks.json"),
+                "stopping with a structural draft leaves source bookmarks untouched");
+            window.Project.Undo();
             window.Project.Undo();
             Check(window.Project.EditCount == 0, "UI undo");
             string layoutMark = "layout-" + Path.GetFileName(output),
                 insertedMark = "inserted-" + Path.GetFileName(output);
             window.AddBookmarkAt(5, layoutMark);
+            window.AddBookmarkAt(5, layoutMark);
             window.InsertEmptyFrames(3, 2);
             var markList = window.FindControl<ListBox>("BookmarkList")!;
+            int LayoutMarksAt(int frame) =>
+                markList.Items.OfType<FrameBookmark>().Count(mark => mark.Name == layoutMark && mark.Frame == frame);
+
             Check(
-                window.Project.FrameCount == 182 &&
-                markList.Items.OfType<FrameBookmark>().Single(mark => mark.Name == layoutMark).Frame == 7,
-                "bookmark follows insertion and timeline uses draft length");
+                window.Project.FrameCount == 182 && LayoutMarksAt(7) == 2,
+                "duplicate bookmarks follow insertion and timeline uses draft length");
             window.AddBookmarkAt(3, insertedMark);
             window.Project.Undo();
             Check(
                 markList.Items.OfType<FrameBookmark>().All(mark => mark.Name != insertedMark) &&
-                markList.Items.OfType<FrameBookmark>().Single(mark => mark.Name == layoutMark).Frame == 5,
+                LayoutMarksAt(5) == 2,
                 "undo insertion removes inserted-frame bookmarks and remaps survivors");
             window.Project.Redo();
             Check(markList.Items.OfType<FrameBookmark>().Any(mark => mark.Name == insertedMark && mark.Frame == 3),
@@ -481,8 +494,7 @@ internal static class Program
             Check(markList.Items.OfType<FrameBookmark>().All(mark => mark.Name != layoutMark),
                 "deleting bookmark frame removes its mark");
             window.Project.Undo();
-            Check(markList.Items.OfType<FrameBookmark>().Single(mark => mark.Name == layoutMark).Frame == 5,
-                "undo deletion recovers bookmark at original frame");
+            Check(LayoutMarksAt(5) == 2, "undo deletion recovers both bookmarks at original frame");
             window.GetVisualDescendants().OfType<Expander>().Single().IsExpanded = true;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
@@ -541,6 +553,7 @@ internal static class Program
             Check(window.FindControl<CommandBarButton>("SaveRecordingButton")!.Label == "应用并保存录制",
                 "save clearly includes applying pending edits");
             var portableDraftPath = Path.Combine(output, "ui-portable.ktas");
+            window.AddBookmarkAt(window.Project.FrameCount - 1, "草稿尾帧");
             WaitForUi(window.SaveDraftToAsync(portableDraftPath));
             Check(
                 window.HasUnsavedChanges && window.Title!.Contains(" *") &&
@@ -771,9 +784,7 @@ internal static class Program
             var closingWindow = CreateWindow();
             closingWindow.Show();
             var savedPackage = RecordingPackage.Load(savePath);
-            var staleCache = Path.Combine(localApplicationData, "6kinokoTAS", "bookmarks",
-                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(savedPackage.Replay.Bytes.Span)) +
-                ".json");
+            var staleCache = BookmarkCache(savedPackage.Replay);
             Directory.CreateDirectory(Path.GetDirectoryName(staleCache)!);
             File.WriteAllText(staleCache, "[]");
             WaitForUi(closingWindow.OpenPathAsync(savePath));
@@ -843,12 +854,13 @@ internal static class Program
             shortcutWindow.Hide();
             var saveFailureWindow = CreateWindow();
             saveFailureWindow.Show();
-            WaitForUi(saveFailureWindow.OpenPathAsync(replayPath));
+            WaitForUi(saveFailureWindow.OpenPathAsync(isolatedDraft));
             var saveFailureSession = new FileGameSession(fakeExe, Path.Combine(output, "save-failure-session"),
                 replayPath, Path.Combine(output, "initial"), new string('a', 64));
             WaitForUi(saveFailureWindow.AttachGameSessionAsync(saveFailureSession));
             var failFlag = Path.Combine(saveFailureSession.SessionDirectory, "initial", "fail-verification.dat");
             File.WriteAllText(failFlag, "fixture");
+            saveFailureWindow.DeleteFrameRange(179, 179);
             saveFailureWindow.Project!.SetRange(1, 1, 4, false);
             var retainedDraft = saveFailureWindow.Project;
             var protectedSave = Path.Combine(output, "protected-existing-save.krec");
@@ -866,6 +878,10 @@ internal static class Program
 
             Check(saveRejected && File.ReadAllBytes(protectedSave).SequenceEqual(protectedBytes),
                 "failed apply-and-save preserves existing krec exactly");
+            var snapshot = TasProject.Load(
+                Directory.GetFiles(saveFailureSession.SessionDirectory, "edit-*.ktas").Single());
+            Check(snapshot.FrameCount == 179 && snapshot.EmbeddedBookmarks!.Count(mark => mark.Name == layoutMark) == 2,
+                "resimulation snapshot keeps current bookmarks after deleting the draft's bookmarked last frame");
             Check(
                 ReferenceEquals(retainedDraft, saveFailureWindow.Project) && saveFailureWindow.HasUnsavedChanges &&
                 saveFailureWindow.Title!.Contains(" *") && saveFailureSession.IsRunning,
@@ -945,6 +961,9 @@ internal static class Program
     {
         string Arg(string name) => args[Array.IndexOf(args, name) + 1];
         string bridge = Arg("--tas-dir"), output = Arg("--tas-output");
+        if (Environment.GetEnvironmentVariable("KINOKO_REPLAY_DETAILS") is { } details)
+            File.WriteAllText(Path.Combine(bridge, "details-path.txt"), details);
+
         long seq = 0, count = 0, target = 1;
         bool live = args.Contains("--record"), run = false;
         if (args.Contains("--tas-window"))
@@ -1191,7 +1210,23 @@ internal static class Program
         var exe = Path.Combine(fake, Path.GetFileName(Environment.ProcessPath!));
         await using var session = new FileGameSession(exe, Path.Combine(output, "protocol-session"), replay, initial,
             new string('a', 64));
-        await session.StartAsync();
+        const string detailsVariable = "KINOKO_REPLAY_DETAILS";
+        var originalDetails = Environment.GetEnvironmentVariable(detailsVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(detailsVariable, replay);
+            await session.StartAsync();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(detailsVariable, originalDetails);
+        }
+
+        var details = File.ReadAllText(Directory.GetFiles(session.SessionDirectory, "details-path.txt",
+            SearchOption.AllDirectories).Single());
+        Check(Path.GetDirectoryName(details) == Path.GetDirectoryName(session.BranchPath) &&
+              details != session.BranchPath && Path.GetFileName(details) != "replay-status.txt",
+            "inherited replay diagnostics are isolated from the original, branch and status files");
         Check(session.ReadState()?.Completed == 1, "engine handshake and initial pause");
         await session.SetSpeedAsync(0.5);
         Check(session.PlaybackSpeed == 0.5, "slow playback speed acknowledged");
@@ -1230,6 +1265,17 @@ internal static class Program
         Check(
             captured.Count == 3 && session is { IsRunning: true, IsLive: true } && session.GameProcessId == liveProcess,
             "live snapshot leaves process and mode intact");
+        try
+        {
+            await session.SeekAsync(captured.Count);
+            throw new Exception("live seek past the last frame was accepted");
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            Check(session.IsLive && session.GameProcessId == liveProcess,
+                "out-of-range seek does not seal a live recording");
+        }
+
         await session.StepAsync(new bool[19], CancellationToken.None);
         Check(session.ReadState()?.Completed == 4, "single frame acknowledgment");
         Check((await session.CaptureRecordingAsync()).Count == 4 && session.GameProcessId == liveProcess,

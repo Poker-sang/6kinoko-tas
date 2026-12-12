@@ -14,7 +14,7 @@ public partial class MainWindow
 {
     private async Task OpenPicker()
     {
-        if (_busy || _gameCommand)
+        if (_busy || _gameCommand || _closePending)
             return;
 
         var files = await StorageProvider.OpenFilePickerAsync(new()
@@ -35,7 +35,7 @@ public partial class MainWindow
     public async Task OpenPathAsync(string path)
     {
         Timeline.FinishPainting();
-        if (_busy || !await ConfirmSaveChangesAsync())
+        if (_busy || _gameCommand || _closePending || !await ConfirmSaveChangesAsync())
             return;
 
         _busy = true;
@@ -46,8 +46,7 @@ public partial class MainWindow
                 Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase)
                     ? TasProject.Load(path)
                     : new TasProject(Replay.Load(path), Path.GetFileName(path)));
-            if (_game is not null)
-                await EndGame(false);
+            await StopGameSessionAsync();
 
             Project?.Changed -= OnChanged;
 
@@ -86,9 +85,9 @@ public partial class MainWindow
         }
     }
 
-    private async Task SaveProject(bool duringConfirmation = false)
+    private async Task SaveProject()
     {
-        if (Project is null || _busy || (_gameCommand && !duringConfirmation))
+        if (Project is null || _busy || _gameCommand || _closePending)
             return;
 
         var file = await StorageProvider.SaveFilePickerAsync(new()
@@ -150,8 +149,9 @@ public partial class MainWindow
         if (file?.TryGetLocalPath() is not { } path)
             return;
 
-        if (Path.GetFullPath(path).Equals(_sourcePath,
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var output = Path.GetFullPath(path);
+        if (output.Equals(_sourcePath, comparison) || output.Equals(RecordingSavePath, comparison))
         {
             StatusLabel.Text = "请使用不同路径，原始文件保持只读。";
             return;
@@ -159,7 +159,7 @@ public partial class MainWindow
 
         try
         {
-            Project.ExportSource(path);
+            Project.ExportSource(output);
             StatusLabel.Text = "已导出原始录制（不包含项目中的输入编辑）。";
         }
         catch (Exception ex)
@@ -240,7 +240,7 @@ public partial class MainWindow
 
         RecordingPackage.Save(output, replay, initial, _bookmarks.Where(m => m.Frame < replay.Count));
         ShowSaved(output);
-        RecordingSavePath = Path.GetFullPath(output);
+        RecordingSavePath = output;
         _dirty = false;
         _documentUnsaved = false;
         _saveRevision++;

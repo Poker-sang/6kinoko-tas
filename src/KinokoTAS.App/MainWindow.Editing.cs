@@ -70,7 +70,7 @@ public partial class MainWindow
         _busy = true;
         try
         {
-            var next = await old.ResimulateAsync(draft, new CallbackProgress(p =>
+            var next = await old.ResimulateAsync(draft, recovery.Marks, new CallbackProgress(p =>
             {
                 _operationProgress =
                     $"{p.Stage}：{p.Completed:N0} / {p.Total:N0} 帧（{100.0 * p.Completed / Math.Max(1, p.Total):F0}%）";

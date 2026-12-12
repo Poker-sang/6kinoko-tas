@@ -5,8 +5,7 @@ namespace KinokoTAS.Core;
 
 public sealed class BookmarkLayoutHistory
 {
-    private readonly Dictionary<TasProject, Dictionary<long, (FrameBookmark[] Forward, FrameBookmark[] Backward)>>
-        _projects = [];
+    private readonly Dictionary<TasProject, Dictionary<long, List<FrameBookmark>>> _projects = [];
 
     public void Clear() => _projects.Clear();
 
@@ -18,16 +17,26 @@ public sealed class BookmarkLayoutHistory
             _projects.Add(project, history);
         }
 
-        history.TryGetValue(change.Id, out var saved);
         var removed = change.Forward ? change.Removed : change.Inserted;
         var inserted = change.Forward ? change.Inserted : change.Removed;
-        var current = bookmarks.ToArray();
-        var lost = current.Where(mark => mark.Frame >= change.First && mark.Frame < change.First + removed).ToArray();
-        var retained = current.Except(lost).Select(mark =>
-                mark.Frame >= change.First + removed ? mark with { Frame = mark.Frame + inserted - removed } : mark)
-            .ToList();
-        retained.AddRange((change.Forward ? saved.Backward : saved.Forward) ?? []);
-        history[change.Id] = change.Forward ? (lost, saved.Backward ?? []) : (saved.Forward ?? [], lost);
+        var end = change.First + removed;
+        var retained = new List<FrameBookmark>();
+        var lost = new List<FrameBookmark>();
+        foreach (var mark in bookmarks)
+            if (mark.Frame < change.First)
+                retained.Add(mark);
+            else if (mark.Frame < end)
+                lost.Add(mark);
+            else
+                retained.Add(mark with { Frame = mark.Frame + inserted - removed });
+
+        // Undo and redo alternate for each change. Restore what the last pass removed.
+        if (history.Remove(change.Id, out var restored))
+            retained.AddRange(restored);
+
+        if (lost.Count > 0)
+            history.Add(change.Id, lost);
+
         return [.. retained.OrderBy(mark => mark.Frame)];
     }
 }
