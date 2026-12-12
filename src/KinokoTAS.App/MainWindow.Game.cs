@@ -223,20 +223,13 @@ public partial class MainWindow
             _lastSaved = null;
             OpenSavedButton.IsEnabled = false;
             SavedPathLabel.Text = "保存位置：尚未保存";
-            Project?.Changed -= OnChanged;
-
-            Project = null;
-            Timeline.Project = null;
-            _sourcePath = null;
-            _dirty = false;
-            _documentUnsaved = true;
             _savedLiveBranch = null;
             _bookmarks.Clear();
-            _bookmarkFile = Path.Combine(session.SessionDirectory, "bookmarks.json");
+            StartLiveTimeline(session);
         }
+        else
+            _timelineSource = null;
 
-        _liveTimeline = new();
-        _timelineSource = null;
         _game = session;
         GameImage.IsVisible = !session.ExternalWindow;
         ExternalHint.IsVisible = session.ExternalWindow;

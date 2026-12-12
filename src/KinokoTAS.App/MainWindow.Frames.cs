@@ -8,7 +8,7 @@ namespace KinokoTAS.App;
 public partial class MainWindow
 {
     private static readonly double[] _Speeds = [0.25, 0.5, 0.75, 1, 2, 4];
-    private TasProject? _paintingProject, _layoutProject;
+    private TasProject? _paintingProject;
     private bool _paintingDown;
     private bool _changingSpeed;
     private bool _frameToolsReady;
@@ -35,17 +35,6 @@ public partial class MainWindow
             _paintingProject?.EndPaint();
             _paintingProject = null;
         };
-    }
-
-    private void BindLayoutProject()
-    {
-        if (ReferenceEquals(Project, _layoutProject))
-            return;
-
-        _layoutProject?.LayoutChanged -= OnFrameLayoutChanged;
-
-        _layoutProject = Project;
-        _layoutProject?.LayoutChanged += OnFrameLayoutChanged;
     }
 
     private void OnFrameLayoutChanged(FrameLayoutChange change)
@@ -90,7 +79,6 @@ public partial class MainWindow
         if (!CanEditFrames())
             return;
 
-        BindLayoutProject();
         Project!.InsertFrames(before, count);
         FollowLatest.IsChecked = false;
         SelectFrame(before);
@@ -102,7 +90,6 @@ public partial class MainWindow
         if (!CanEditFrames())
             return;
 
-        BindLayoutProject();
         Project!.DeleteFrames(first, checked(last - first + 1));
         FollowLatest.IsChecked = false;
         SelectFrame(first);

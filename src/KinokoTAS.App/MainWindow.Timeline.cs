@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +14,18 @@ public partial class MainWindow
     private string? _timelineSource;
     private bool _followScroll;
 
+    private void StartLiveTimeline(FileGameSession session)
+    {
+        // A takeover keeps the previous project in recovery, never in the live editing controls.
+        Project = null;
+        _sourcePath = null;
+        _timelineSource = null;
+        _documentUnsaved = true;
+        _bookmarkFile = Path.Combine(session.SessionDirectory, "bookmarks.json");
+        _liveTimeline = new();
+        Timeline.LiveMasks = _liveTimeline.Masks;
+    }
+
     private void UpdatePlaybackProject(bool preserveDraft = true)
     {
         if (_game?.PlaybackSource is not { } path || _timelineSource == path)
@@ -21,20 +34,12 @@ public partial class MainWindow
         var replay = Replay.Load(path);
         // Connecting preserves the draft. Adopting a verified layout consumes it even for identical bytes.
         if (!preserveDraft || Project is null || !Project.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span))
-        {
-            Project?.Changed -= OnChanged;
-
             Project = new TasProject(replay, "当前录制.krec");
-            Project.Changed += OnChanged;
-            _dirty = false;
-            Timeline.Project = Project;
-        }
 
+        _bookmarkFile = BookmarkCache(replay);
         _sourcePath = path;
         _timelineSource = path;
         Timeline.LiveMasks = null;
-        SaveButton.IsEnabled = ExportButton.IsEnabled = true;
-        HoldButton.IsEnabled = ReleaseButton.IsEnabled = replay.Count > 0;
         Refresh();
     }
 
@@ -105,14 +110,12 @@ public partial class MainWindow
             await _game.PauseAsync(CancellationToken.None);
             var recovery = CaptureRecovery();
             await _game.TakeoverAsync();
-            _documentUnsaved = true;
             _recoveries.Push(recovery);
+            StartLiveTimeline(_game);
             var boundary = _game.ReadState()!.Completed;
             foreach (var mark in _bookmarks.Where(m => m.Frame >= boundary).ToArray())
                 _bookmarks.Remove(mark);
 
-            _liveTimeline = new();
-            _timelineSource = null;
             FollowLatest.IsChecked = true;
             await _game.ResumeAsync(_selectedSpeed, CancellationToken.None);
         }

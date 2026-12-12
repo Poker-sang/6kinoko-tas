@@ -7,7 +7,6 @@ public partial class MainWindow
 {
     private void Refresh()
     {
-        BindLayoutProject();
         RefreshEditWorkflow();
         if (Project is null)
             return;

@@ -647,7 +647,16 @@ internal static class Program
                     new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
 
             var beforeCover = window.Project.Source.Bytes.ToArray();
+            var beforeCoverCache = BookmarkCache(window.Project.Source);
+            var beforeCoverBookmarks = File.ReadAllBytes(beforeCoverCache);
+            window.Project.SetRange(0, 0, 4, false);
+            window.Project.Undo();
+            Check(!window.HasUnsavedChanges && !window.Title!.Contains(" *") && window.Project.CanRedo,
+                "undo to the saved input clears the title star while retaining redo");
             WaitForUi(window.ToggleRecordingAsync());
+            Check(window.Project is null && !window.FindControl<Control>("RedoButton")!.IsEnabled &&
+                  !window.FindControl<Control>("SaveButton")!.IsEnabled,
+                "takeover keeps the old draft and redo history out of live commands");
             Check(window.FindControl<Border>("GamePanel")!.IsFocused, "record takeover focuses embedded game preview");
             Check(
                 !window.FindControl<Control>("PlayGameButton")!.IsVisible &&
@@ -670,7 +679,8 @@ internal static class Program
                 "UI video export preserves current game and saved recording");
             Check(!window.HasUnsavedChanges, "successful save marks current live prefix clean");
             window.AddBookmarkAt(0, "未保存重点");
-            Check(window.HasUnsavedChanges, "bookmark changes require saving");
+            Check(window.HasUnsavedChanges && File.ReadAllBytes(beforeCoverCache).SequenceEqual(beforeCoverBookmarks),
+                "live bookmark changes require saving and leave the previous source cache intact");
             Check(window.Title!.Contains(" *"), "bookmark edits immediately show unsaved star in current krec title");
             var newCancelled = window.NewRecordingAsync();
             var promptDeadline = DateTime.UtcNow.AddSeconds(5);
@@ -716,8 +726,8 @@ internal static class Program
             Check(window is { IsVisible: true, HasUnsavedChanges: true },
                 "cancel exit keeps window and unsaved contents");
             WaitForUi(window.RestoreOverwriteAsync());
-            Check(window.Project.Source.Bytes.Span.SequenceEqual(beforeCover),
-                "record takeover undo restores whole source tail");
+            Check(window.Project is { CanRedo: true } recovered && recovered.Source.Bytes.Span.SequenceEqual(beforeCover),
+                "record takeover undo restores the whole source tail and its redo history");
             // Shortcuts are routed through the preview, while text undo remains local.
             var panel = window.FindControl<Border>("GamePanel")!;
             panel.Focus();

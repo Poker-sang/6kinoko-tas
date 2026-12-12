@@ -35,7 +35,6 @@ public partial class MainWindow
         ExternalHint.IsVisible = session.ExternalWindow;
         EmbeddedOption.IsEnabled = false;
         UpdatePlaybackProject(preserveDraft: false);
-        _bookmarkFile = BookmarkCache(Project!.Source);
         Refresh();
         RefreshGameView();
     }
@@ -94,7 +93,6 @@ public partial class MainWindow
             AdoptSession(next);
             PersistBookmarks();
             SelectFrame(selectedFrame);
-            _dirty = false;
             StatusLabel.Text = "编辑已应用并验证，已返回所选帧；尚未保存到文件，按 Ctrl+S 保存 .krec。";
         }
         finally
@@ -134,13 +132,7 @@ public partial class MainWindow
                 _bookmarks.Add(mark);
 
             if (saved.Draft is not null && saved.Draft.Source.Bytes.Span.SequenceEqual(Project!.Source.Bytes.Span))
-            {
-                Project.Changed -= OnChanged;
                 Project = saved.Draft;
-                Project.Changed += OnChanged;
-                Timeline.Project = Project;
-                _dirty = Project.EditCount > 0;
-            }
 
             PersistBookmarks();
             Refresh();

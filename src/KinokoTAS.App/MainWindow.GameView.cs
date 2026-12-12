@@ -13,7 +13,6 @@ public partial class MainWindow
             _playbackState = null;
         }
 
-        BindLayoutProject();
         CancelOperationButton.IsEnabled = _seeking is not null;
         RefreshEditWorkflow();
         RestoreOverwriteButton.IsEnabled = !_gameCommand && !_busy && _game is not null && _recoveries.Count > 0;

@@ -49,15 +49,11 @@ public partial class MainWindow
             var (loaded, cache, bookmarks) = await Task.Run(() => LoadDocument(path));
             await StopGameSessionAsync();
 
-            Project?.Changed -= OnChanged;
-
             _bookmarkLayouts.Clear();
             _recoveries.Clear();
             Project = loaded;
             _sourcePath = path;
-            _dirty = false;
-            _documentUnsaved = false;
-            Project.Changed += OnChanged;
+            _documentUnsaved = loaded.InvalidFrom is not null;
             RecordingSavePath = Path.GetExtension(path).Equals(".krec", StringComparison.OrdinalIgnoreCase) ? path : null;
             _bookmarkFile = cache;
             _bookmarks.Clear();
@@ -65,7 +61,6 @@ public partial class MainWindow
                 _bookmarks.Add(mark);
 
             Timeline.LiveMasks = null;
-            Timeline.Project = Project;
             Timeline.FirstFrame = 0;
             Timeline.SelectedFrame = 0;
             FrameScroll.Value = 0;
@@ -73,8 +68,6 @@ public partial class MainWindow
             FrameScroll.ViewportSize = 20;
             JumpFrame.Maximum = RangeStart.Maximum = RangeEnd.Maximum = Math.Max(0, Project.FrameCount - 1);
             RangeStart.Value = RangeEnd.Value = JumpFrame.Value = 0;
-            SaveButton.IsEnabled = ExportButton.IsEnabled = true;
-            HoldButton.IsEnabled = ReleaseButton.IsEnabled = Project.Source.Count > 0;
             StatusLabel.Text = $"已打开 {Project.FrameCount:N0} 帧 · 黄色标记表示待应用编辑 · Ctrl+S 保存 .krec";
             Refresh();
         }
@@ -240,7 +233,6 @@ public partial class MainWindow
         RecordingPackage.Save(output, replay, initial, _bookmarks.Where(m => m.Frame < replay.Count));
         ShowSaved(output);
         RecordingSavePath = output;
-        _dirty = false;
         _documentUnsaved = false;
         _saveRevision++;
         _savedLiveBranch = _game?.BranchPath;

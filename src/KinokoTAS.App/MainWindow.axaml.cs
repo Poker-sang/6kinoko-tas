@@ -8,9 +8,22 @@ namespace KinokoTAS.App;
 
 public partial class MainWindow : Window
 {
-    public TasProject? Project { get; private set; }
+    public TasProject? Project
+    {
+        get;
+        private set
+        {
+            field?.Changed -= Refresh;
+            field?.LayoutChanged -= OnFrameLayoutChanged;
+            field = value;
+            field?.Changed += Refresh;
+            field?.LayoutChanged += OnFrameLayoutChanged;
+            Timeline.Project = value;
+            SaveButton.IsEnabled = ExportButton.IsEnabled = value is not null;
+            HoldButton.IsEnabled = ReleaseButton.IsEnabled = value?.FrameCount > 0;
+        }
+    }
 
-    private bool _dirty;
     private bool _allowClose;
     private bool _busy;
     private string? _sourcePath;
@@ -43,11 +56,5 @@ public partial class MainWindow : Window
         Closing += OnWindowClosing;
         AddHandler(KeyDownEvent, EditorShortcut, RoutingStrategies.Tunnel);
         KeyDown += OnDocumentShortcut;
-    }
-
-    private void OnChanged()
-    {
-        _dirty = true;
-        Refresh();
     }
 }
