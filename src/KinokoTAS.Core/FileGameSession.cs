@@ -769,6 +769,13 @@ public sealed class FileGameSession : IGameSession
         return boundary.Completed;
     }
 
+    public Replay ReadPlaybackSource()
+    {
+        var source = LoadRecording(PlaybackSource ?? throw new InvalidOperationException("尚无录制来源。"));
+        VerifyPlaybackSource(source);
+        return source;
+    }
+
     public async Task<Replay> CaptureRecordingAsync(CancellationToken ct = default)
     {
         if (IsRunning)
@@ -776,11 +783,7 @@ public sealed class FileGameSession : IGameSession
 
         ct.ThrowIfCancellationRequested();
         if (!IsLive)
-        {
-            var source = LoadRecording(PlaybackSource ?? throw new InvalidOperationException("尚无录制来源。"));
-            VerifyPlaybackSource(source);
-            return source;
-        }
+            return ReadPlaybackSource();
 
         if (!IsRunning)
             return LoadRecording(BranchPath);

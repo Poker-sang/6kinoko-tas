@@ -88,7 +88,7 @@ public partial class MainWindow
             try
             {
                 await next.SeekAsync(selectedFrame, cancel.Token);
-                applied = new TasProject(Replay.Load(next.PlaybackSource!), "当前录制.krec");
+                applied = new TasProject(next.ReadPlaybackSource(), "当前录制.krec");
             }
             catch
             {
@@ -129,7 +129,7 @@ public partial class MainWindow
         _seekTarget = saved.Frame + 1;
         try
         {
-            var replay = Replay.Load(restored.PlaybackSource!);
+            var replay = restored.ReadPlaybackSource();
             if (saved.Draft is not null && !saved.Draft.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span))
                 throw new InvalidDataException("恢复副本已更改，与保留的草稿来源不一致。");
 

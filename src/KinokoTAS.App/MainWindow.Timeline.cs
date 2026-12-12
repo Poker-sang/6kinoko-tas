@@ -32,7 +32,7 @@ public partial class MainWindow
         if (_game?.PlaybackSource is not { } path || _timelineSource == path)
             return;
 
-        var replay = Replay.Load(path);
+        var replay = _game.ReadPlaybackSource();
         if (Timeline.LiveMasks is not null && _savedLive?.Hash != replay.Sha256)
             _documentUnsaved = true;
 

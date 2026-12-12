@@ -564,7 +564,18 @@ internal static class Program
 
             var editingSession = new FileGameSession(fakeExe, Path.Combine(output, "ui-edit-session"), replayPath,
                 Path.Combine(output, "initial"), new string('a', 64));
+            var openedProject = window.Project;
+            void ReplaceOnStartup(SessionState state) =>
+                File.WriteAllBytes(editingSession.PlaybackSource!, Fixture(180, new uint[180]));
+
+            editingSession.Progress += ReplaceOnStartup;
             WaitForUi(window.AttachGameSessionAsync(editingSession));
+            editingSession.Progress -= ReplaceOnStartup;
+            window.RefreshGameView();
+            Check(ReferenceEquals(window.Project, openedProject) && window.Project!.CanRedo,
+                "replaced playback cannot discard the current project or its redo history during refresh");
+            File.Copy(replayPath, editingSession.PlaybackSource!, true);
+            window.RefreshGameView();
             window.InsertEmptyFrames(3, 1);
             var blocked = false;
             try
