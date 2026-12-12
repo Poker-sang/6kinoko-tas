@@ -22,6 +22,8 @@ public partial class MainWindow
         private DateTime? _checkedWriteTime;
         private bool _matches;
 
+        public void InvalidateClosedBranch() => _checkedWriteTime = null;
+
         public bool MatchesClosedBranch()
         {
             // After exit the progress file can be stale. Avoid hashing the finished branch on every UI tick.
@@ -73,6 +75,8 @@ public partial class MainWindow
             return false;
 
         await PauseForDialogAsync();
+        // A same-size replacement can preserve the last write time. Recheck before leaving the document.
+        _savedLive?.InvalidateClosedBranch();
         if (!HasUnsavedChanges)
             return true;
 

@@ -890,6 +890,15 @@ internal static class Program
             WaitForUi(window.SaveRecordingAsync());
             Check(!window.HasUnsavedChanges && Replay.Load(window.RecordingSavePath!).Count == 2,
                 "saving after exit uses the finished branch even with stale progress");
+            var savedTime = File.GetLastWriteTimeUtc(fresh.BranchPath);
+            var finishedBytes = File.ReadAllBytes(fresh.BranchPath);
+            File.WriteAllBytes(fresh.BranchPath, Fixture(2, [1, 0]));
+            File.SetLastWriteTimeUtc(fresh.BranchPath, savedTime);
+            window.Close();
+            ClickDialogButton(window, "PART_CloseButton");
+            Check(WaitUntil(() => window.Content is Control { IsEnabled: true }) && window.IsVisible &&
+                  window.HasUnsavedChanges && Replay.Load(window.RecordingSavePath!).Bytes.Span.SequenceEqual(finishedBytes),
+                "close detects a same-size branch replacement with its original timestamp");
             WaitForUi(window.StopGameSessionAsync());
             window.Hide();
             window = CreateWindow();
