@@ -947,13 +947,25 @@ internal static class Program
                 "F10 steps once with preview focus");
             window.KeyRelease(Key.F10, RawInputModifiers.None, PhysicalKey.F10, null);
             WaitForUi(window.StopGameSessionAsync());
-            window.Project!.SetRange(0, 0, 4, false);
+            var lastFrame = window.Project!.FrameCount - 1;
+            window.InsertEmptyFrames(lastFrame + 1, 2);
+            var jumpFrame = window.FindControl<NumericUpDown>("JumpFrame")!;
+            var rangeStart = window.FindControl<NumericUpDown>("RangeStart")!;
+            var rangeEnd = window.FindControl<NumericUpDown>("RangeEnd")!;
+            rangeStart.Value = lastFrame - 1;
+            window.Project.Undo();
+            Check(timeline.SelectedFrame == lastFrame && jumpFrame.Value == lastFrame &&
+                  rangeStart.Value == lastFrame - 1 && rangeEnd.Value == lastFrame,
+                "undoing an append clips only the positions past the last frame");
+            window.Project.SetRange(0, 0, 4, false);
             var fresh = new FileGameSession(fakeExe, Path.Combine(output, "fresh-after-edits"), null,
                 Path.Combine(output, "initial"), new string('a', 64), true);
             WaitForUi(window.AttachGameSessionAsync(fresh));
-            Check(window.Project is null && !videoBar.IsVisible &&
+            window.RefreshGameView();
+            Check(window.Project is null && !videoBar.IsVisible && timeline.SelectedFrame == 0 &&
+                  jumpFrame.Value == 0 && rangeStart.Value == 0 && rangeEnd.Value == 0 &&
                   window.FindControl<TextBlock>("ValidationLabel")!.Text!.Contains("只读"),
-                "new recording clears the previous draft, edit prompt and video result");
+                "new recording clears the previous draft, edit range, prompt and video result");
             WaitForUi(window.SaveRecordingToAsync(Path.Combine(output, "fresh.krec")));
             var engineError = Path.Combine(Path.GetDirectoryName(fresh.BranchPath)!, "bridge", "error.txt");
             File.WriteAllText(engineError, "synthetic recording error");
@@ -1043,7 +1055,7 @@ internal static class Program
             var marked = (FrameBookmark) window.FindControl<ListBox>("BookmarkList")!.SelectedItem!;
             WaitForUi(externalSession.StepAsync(new bool[19], CancellationToken.None));
             WaitForUi(window.ReturnSelectedBookmarkAsync());
-            Check(window.FindControl<NumericUpDown>("JumpFrame")!.Value == marked.Frame,
+            Check(jumpFrame.Value == marked.Frame,
                 "live bookmark return saves then reopens at selected frame");
             Check(Replay.Load(externalSession.LastRecoveryPath!).Count > marked.Frame + 1,
                 "return preserves input after bookmarked frame in original branch");

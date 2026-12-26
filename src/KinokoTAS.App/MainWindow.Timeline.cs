@@ -71,8 +71,7 @@ public partial class MainWindow
         Timeline.Playhead = checked((int) state.Completed - 1);
         Timeline.Bookmarks = _bookmarks;
         var count = Timeline.FrameCount;
-        JumpFrame.Maximum = RangeStart.Maximum = RangeEnd.Maximum = Math.Max(0, count - 1);
-        FrameScroll.Maximum = Math.Max(0, count - 1);
+        UpdateFrameBounds();
         FrameScroll.ViewportSize =
             Math.Max(1, (Timeline.Bounds.Width - TimelineControl.FrameWidth) / TimelineControl.CellWidth);
         if (FollowLatest.IsChecked == true)

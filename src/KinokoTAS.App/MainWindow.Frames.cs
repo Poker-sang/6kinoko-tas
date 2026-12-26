@@ -47,10 +47,26 @@ public partial class MainWindow
         foreach (var mark in marks)
             _bookmarks.Add(mark);
 
-        var maximum = Math.Max(0, Project.FrameCount - 1);
+        UpdateFrameBounds();
+    }
+
+    private void UpdateFrameBounds()
+    {
+        var maximum = Math.Max(0, Timeline.FrameCount - 1);
         FrameScroll.Maximum = maximum;
-        JumpFrame.Maximum = RangeStart.Maximum = RangeEnd.Maximum = maximum;
-        Timeline.SelectedFrame = Math.Clamp(Timeline.SelectedFrame, 0, Math.Max(0, Project.FrameCount - 1));
+        Timeline.SelectedFrame = Math.Clamp(Timeline.SelectedFrame, 0, maximum);
+        SetMaximum(JumpFrame);
+        SetMaximum(RangeStart);
+        SetMaximum(RangeEnd);
+
+        void SetMaximum(NumericUpDown input)
+        {
+            // Clip existing positions on shrink without changing how invalid typed values are handled.
+            if (input.Maximum > maximum && input.Value > maximum)
+                input.Value = maximum;
+
+            input.Maximum = maximum;
+        }
     }
 
     private bool CanEditFrames()

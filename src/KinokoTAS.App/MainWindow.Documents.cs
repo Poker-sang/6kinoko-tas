@@ -105,9 +105,8 @@ public partial class MainWindow
             Timeline.FirstFrame = 0;
             Timeline.SelectedFrame = 0;
             FrameScroll.Value = 0;
-            FrameScroll.Maximum = Math.Max(0, Project.FrameCount - 1);
+            UpdateFrameBounds();
             FrameScroll.ViewportSize = 20;
-            JumpFrame.Maximum = RangeStart.Maximum = RangeEnd.Maximum = Math.Max(0, Project.FrameCount - 1);
             RangeStart.Value = RangeEnd.Value = JumpFrame.Value = 0;
             StatusLabel.Text = $"已打开 {Project.FrameCount:N0} 帧 · 黄色标记表示待应用编辑 · Ctrl+S 保存 .krec";
             Refresh();
