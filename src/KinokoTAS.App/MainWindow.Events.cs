@@ -53,11 +53,11 @@ public partial class MainWindow
         if (_allowClose)
             return;
 
-        if (_videoExport is not null)
+        if (IsVideoExporting)
         {
             e.Cancel = true;
-            _videoExport.Cancel();
-            StatusLabel.Text = "正在取消视频导出，请稍后再次关闭。";
+            CancelVideoExport();
+            StatusLabel.Text = "视频导出结束后请再次关闭窗口。";
             return;
         }
 

@@ -24,6 +24,8 @@ public partial class MainWindow
         {
             field = value;
             OpenSavedButton.IsEnabled = value is not null;
+            if (!IsVideoExporting)
+                VideoExportBar.IsVisible = false;
         }
     }
 

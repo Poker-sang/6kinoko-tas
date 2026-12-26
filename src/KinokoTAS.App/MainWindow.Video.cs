@@ -23,7 +23,14 @@ public partial class MainWindow
         public void Report(VideoExportProgress value) => report(value);
     }
 
-    public void CancelVideoExport() => _videoExport?.Cancel();
+    public void CancelVideoExport()
+    {
+        if (_videoExport is not { } cancel)
+            return;
+
+        VideoProgressLabel.Text = "正在取消视频导出…";
+        cancel.Cancel();
+    }
 
     private void CancelVideoExportClick(object? sender, RoutedEventArgs args) => CancelVideoExport();
 
@@ -32,9 +39,9 @@ public partial class MainWindow
         if (_videoExport is not null || _dialogs.IsOpen || _busy || _gameCommand)
             return;
 
+        var saved = RecordingSavePath;
         try
         {
-            var saved = RecordingSavePath;
             if (saved is null || !File.Exists(saved) || !RecordingPackage.IsPackage(saved))
                 throw new InvalidOperationException("请先用 Ctrl+S 保存为 .krec，再导出视频。导出使用已保存的录制。");
 
@@ -74,14 +81,13 @@ public partial class MainWindow
 
             await ExportVideoToAsync(output, range.Value.First, range.Value.Last, _ffmpegExe, null, package);
         }
-        catch (OperationCanceledException)
-        {
-            VideoProgressLabel.Text = "视频导出已取消，原录制和已有视频保留。";
-        }
         catch (Exception ex)
         {
             VideoExportBar.IsVisible = true;
-            VideoProgressLabel.Text = "视频导出失败：" + ex.Message;
+            var source = saved is null ? "" : Path.GetFileName(saved) + " · ";
+            VideoProgressLabel.Text = source + (ex is OperationCanceledException
+                ? "视频导出已取消，原录制和已有视频保留。"
+                : "视频导出失败：" + ex.Message);
         }
     }
 
@@ -95,27 +101,34 @@ public partial class MainWindow
             throw new InvalidOperationException("已有视频正在导出。");
 
         var saved = RecordingSavePath ?? throw new InvalidOperationException("请先保存 .krec。");
+        var source = Path.GetFileName(saved);
         var executable = engine ?? _gameExe ?? throw new InvalidOperationException("请先选择游戏程序。");
         output = RecordingOutputPath(output);
         using var cancel = new CancellationTokenSource();
         _videoExport = cancel;
         ExportVideoButton.IsEnabled = false;
+        VideoProgressLabel.Text = $"{source} · 正在准备视频导出…";
         VideoExportBar.IsVisible = true;
         CancelVideoExportButton.IsVisible = true;
         try
         {
             var progress = new VideoProgress(p => Dispatcher.UIThread.Post(() =>
             {
-                if (!ReferenceEquals(_videoExport, cancel))
+                if (!ReferenceEquals(_videoExport, cancel) || cancel.IsCancellationRequested)
                     return;
 
                 VideoProgressLabel.Text =
-                    $"{p.Stage} · {p.Completed:N0} / {p.Total:N0} 帧 · {100.0 * p.Completed / p.Total:F0}%";
+                    $"{source} · {p.Stage} · {p.Completed:N0} / {p.Total:N0} 帧 · {100.0 * p.Completed / p.Total:F0}%";
             }));
             var result = await _workspace.ExportVideoAsync(saved, executable, output, first, last, encoder, progress,
                 cancel.Token, snapshot);
-            VideoProgressLabel.Text = $"已导出 {result.Frames:N0} 帧 · 无声 60 FPS · {result.Path}";
+            VideoProgressLabel.Text = $"{source} · 已导出 {result.Frames:N0} 帧 · 无声 60 FPS · {result.Path}";
             return result;
+        }
+        catch
+        {
+            VideoExportBar.IsVisible = false;
+            throw;
         }
         finally
         {

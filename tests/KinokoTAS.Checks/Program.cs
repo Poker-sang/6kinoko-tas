@@ -848,11 +848,17 @@ internal static class Program
                 "subsequent save reuses destination without picker");
             var beforeVideoProcess = window.CurrentGameProcessId;
             var beforeVideoBytes = File.ReadAllBytes(savePath);
-            WaitForUi(window.ExportVideoToAsync(Path.Combine(output, "ui-video.mp4"), 0, 0, fakeExe, fakeExe));
+            var videoBar = window.FindControl<Control>("VideoExportBar")!;
+            var videoStatus = window.FindControl<TextBlock>("VideoProgressLabel")!;
+            var video = window.ExportVideoToAsync(Path.Combine(output, "ui-video.mp4"), 0, 0, fakeExe, fakeExe);
+            Check(videoBar.IsVisible && videoStatus.Text!.Contains(Path.GetFileName(savePath)),
+                "background video export identifies the saved recording before the first frame");
+            WaitForUi(video);
             Dispatcher.UIThread.RunJobs();
             Check(
                 beforeVideoProcess > 0 && window.CurrentGameProcessId == beforeVideoProcess &&
-                File.ReadAllBytes(savePath).SequenceEqual(beforeVideoBytes) && !window.IsVideoExporting,
+                File.ReadAllBytes(savePath).SequenceEqual(beforeVideoBytes) && !window.IsVideoExporting &&
+                videoStatus.Text!.Contains("ui-video.mp4"),
                 "UI video export preserves current game and saved recording");
             Check(!window.HasUnsavedChanges, "successful save marks current live prefix clean");
             window.AddBookmarkAt(0, "未保存重点");
@@ -865,7 +871,8 @@ internal static class Program
                 "new recording uses three-choice save dialog");
             ClickDialogButton(window, "PART_CloseButton");
             WaitForUi(newCancelled, 5_000);
-            Check(window.HasUnsavedChanges, "cancel new recording preserves unsaved document");
+            Check(window.HasUnsavedChanges && videoBar.IsVisible,
+                "cancel new recording preserves the unsaved document and its export result");
             window.Close();
             ClickDialogButton(window, "PART_CloseButton");
             Check(WaitUntil(() => window.Content is Control { IsEnabled: true }) &&
@@ -933,9 +940,9 @@ internal static class Program
             var fresh = new FileGameSession(fakeExe, Path.Combine(output, "fresh-after-edits"), null,
                 Path.Combine(output, "initial"), new string('a', 64), true);
             WaitForUi(window.AttachGameSessionAsync(fresh));
-            Check(window.Project is null &&
+            Check(window.Project is null && !videoBar.IsVisible &&
                   window.FindControl<TextBlock>("ValidationLabel")!.Text!.Contains("只读"),
-                "new recording replaces the old input draft and its edit prompt");
+                "new recording clears the previous draft, edit prompt and video result");
             WaitForUi(window.SaveRecordingToAsync(Path.Combine(output, "fresh.krec")));
             var engineError = Path.Combine(Path.GetDirectoryName(fresh.BranchPath)!, "bridge", "error.txt");
             File.WriteAllText(engineError, "synthetic recording error");
