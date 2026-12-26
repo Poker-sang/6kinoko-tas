@@ -14,13 +14,17 @@ jobs:
       - name: Headless editor and recording checks
         run: dotnet run --project tests/KinokoTAS.Checks -c Release --no-build -- artifacts/ci
       - name: Publish Windows x64 NativeAOT
-        run: dotnet publish src/KinokoTAS.App -c Release -r win-x64 -p:PublishProfile=NativeAot -o artifacts/windows-x64-aot -bl:artifacts/logs/publish-aot.binlog
+        run: |
+          dotnet publish src/KinokoTAS.App -c Release -r win-x64 -p:PublishProfile=NativeAot -o artifacts/windows-x64-aot -bl:artifacts/logs/publish-aot.binlog
+          Get-Item -LiteralPath artifacts/windows-x64-aot/6kinokoTAS.App.exe -ErrorAction Stop
       - uses: actions/upload-artifact@v4
         with:
           name: 6kinoko-tas-windows-x64-aot
           path: |
             artifacts/windows-x64-aot/*.exe
             artifacts/windows-x64-aot/*.dll
+            artifacts/windows-x64-aot/LICENSE
+            artifacts/windows-x64-aot/licenses/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
