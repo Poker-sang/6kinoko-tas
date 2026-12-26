@@ -81,10 +81,11 @@ public partial class MainWindow
         try
         {
             Timeline.FinishPainting();
-            if (!await ConfirmSaveChangesAsync())
+            var decision = await ConfirmSaveChangesAsync();
+            if (decision is LeaveDecision.Cancel)
                 return;
 
-            await StopGameSessionAsync(leavingDocument: true);
+            await StopGameSessionAsync(decision);
             _allowClose = true;
             Avalonia.Threading.Dispatcher.UIThread.Post(Close);
         }

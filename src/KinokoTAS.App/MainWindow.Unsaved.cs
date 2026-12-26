@@ -69,26 +69,33 @@ public partial class MainWindow
         }
     }
 
-    private async Task<bool> ConfirmSaveChangesAsync()
+    private enum LeaveDecision
+    {
+        Cancel,
+        Discard,
+        Saved
+    }
+
+    private async Task<LeaveDecision> ConfirmSaveChangesAsync()
     {
         if (_dialogs.IsOpen)
-            return false;
+            return LeaveDecision.Cancel;
 
         await PauseForDialogAsync();
         // A same-size replacement can preserve the last write time. Recheck before leaving the document.
         _savedLive?.InvalidateClosedBranch();
         if (!HasUnsavedChanges)
-            return true;
+            return LeaveDecision.Saved;
 
         var result = await _dialogs.AskSaveChangesAsync(Project?.InvalidFrom is not null);
         if (result == ContentDialogResult.Secondary)
-            return true;
+            return LeaveDecision.Discard;
 
         if (result != ContentDialogResult.Primary)
-            return false;
+            return LeaveDecision.Cancel;
 
         var previous = _saveRevision;
         await SaveRecordingAsync();
-        return _saveRevision != previous;
+        return _saveRevision != previous ? LeaveDecision.Saved : LeaveDecision.Cancel;
     }
 }

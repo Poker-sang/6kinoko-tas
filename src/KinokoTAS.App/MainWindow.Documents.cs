@@ -74,13 +74,14 @@ public partial class MainWindow
         _busy = true;
         try
         {
-            if (!await ConfirmSaveChangesAsync())
+            var decision = await ConfirmSaveChangesAsync();
+            if (decision is LeaveDecision.Cancel)
                 return;
 
             StatusLabel.Text = "正在校验并读取录制…";
             path = Path.GetFullPath(path);
             var (loaded, cache, bookmarks) = await Task.Run(() => LoadDocument(path));
-            await StopGameSessionAsync(leavingDocument: true);
+            await StopGameSessionAsync(decision);
 
             _bookmarkLayouts.Clear();
             _recoveries.Clear();

@@ -918,7 +918,18 @@ internal static class Program
                   window.HasUnsavedChanges && Replay.Load(window.RecordingSavePath!).Bytes.Span.SequenceEqual(finishedBytes),
                 "close detects a same-size branch replacement with its original timestamp");
             WaitForUi(window.StopGameSessionAsync());
-            window.Hide();
+            WaitForUi(window.AttachGameSessionAsync(fresh));
+            var lateSave = Path.Combine(output, "before-final-step.krec");
+            WaitForUi(window.SaveRecordingToAsync(lateSave));
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(fresh.BranchPath)!, "bridge", "final-step.txt"), "1");
+            WaitForUi(window.OpenPathAsync(emptyPath));
+            Check(!fresh.IsRunning && window.HasUnsavedChanges && window.RecordingSavePath == lateSave &&
+                  Replay.Load(lateSave).Count == 1 && Replay.Load(fresh.BranchPath).Count == 2,
+                "a final external step after confirmation blocks switching away from the saved prefix");
+            window.Close();
+            ClickDialogButton(window, "PART_PrimaryButton");
+            Check(WaitUntil(() => !window.IsVisible) && Replay.Load(lateSave).Count == 2,
+                "saving again on close includes the late frame from the finished recording");
             window = CreateWindow();
             window.Show();
             var externalSession = new FileGameSession(fakeExe, Path.Combine(output, "external-session"), null,
@@ -1247,6 +1258,12 @@ internal static class Program
                     switch (parts[1])
                     {
                         case "stop":
+                            if (File.Exists(Path.Combine(bridge, "final-step.txt")))
+                            {
+                                recorded.Add(0);
+                                count++;
+                            }
+
                             File.WriteAllBytes(output, Current());
                             return 0;
                         case "pause":

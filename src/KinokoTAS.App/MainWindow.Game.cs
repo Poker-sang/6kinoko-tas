@@ -170,6 +170,10 @@ public partial class MainWindow
 
     private async Task LaunchGame(bool recording)
     {
+        LeaveDecision? decision = recording ? await ConfirmSaveChangesAsync() : null;
+        if (decision is LeaveDecision.Cancel)
+            return;
+
         var executable = await PickGame();
         if (executable is null)
             return;
@@ -193,14 +197,14 @@ public partial class MainWindow
             session = _workspace.CreatePlaybackSession(executable, Project, initial, EmbeddedOption.IsChecked != true);
         }
 
-        await AttachGameSessionAsync(session, leavingDocument: recording);
+        await AttachGameSessionAsync(session, decision);
     }
 
-    public Task AttachGameSessionAsync(FileGameSession session) => AttachGameSessionAsync(session, false);
+    public Task AttachGameSessionAsync(FileGameSession session) => AttachGameSessionAsync(session, null);
 
-    private async Task AttachGameSessionAsync(FileGameSession session, bool leavingDocument)
+    private async Task AttachGameSessionAsync(FileGameSession session, LeaveDecision? decision)
     {
-        await FinishGameSessionAsync(leavingDocument);
+        await FinishGameSessionAsync(decision);
         GameStatus.Text = "启动引擎，等待首帧…";
         TasProject? playback = null;
         try
@@ -267,31 +271,38 @@ public partial class MainWindow
             });
     }
 
-    public Task StopGameSessionAsync() => StopGameSessionAsync(false);
+    public Task StopGameSessionAsync() => StopGameSessionAsync(null);
 
-    private async Task StopGameSessionAsync(bool leavingDocument)
+    private async Task StopGameSessionAsync(LeaveDecision? decision)
     {
         if (_game is null)
             return;
 
-        await FinishGameSessionAsync(leavingDocument);
+        await FinishGameSessionAsync(decision);
         await _game.DisposeAsync();
         _game = null;
         EmbeddedOption.IsEnabled = true;
     }
 
-    private async Task FinishGameSessionAsync(bool leavingDocument)
+    private async Task FinishGameSessionAsync(LeaveDecision? decision)
     {
         _input.Clear();
         if (_game is not { } old)
             return;
 
-        // A confirmed save or discard can leave a stopped, incomplete branch on disk.
-        if (leavingDocument && !old.IsRunning)
+        var branch = old.CurrentRecordingPath;
+        var savedReplay = decision is not null && !old.IsRunning ? null : await old.FinishRecordingAsync();
+        // The external window can still step between the last snapshot and the stop command.
+        if (decision is LeaveDecision.Saved && old.IsLive &&
+            _savedLive?.Hash != (savedReplay?.Sha256 ?? FileGameSession.HashFile(branch)))
+        {
+            _documentUnsaved = true;
+            throw new InvalidDataException("结束时录制内容已变化，请重新保存或选择放弃。");
+        }
+
+        if (savedReplay is null)
             return;
 
-        var branch = old.CurrentRecordingPath;
-        var savedReplay = await old.FinishRecordingAsync();
         // Structural draft positions do not belong to the unchanged source.
         if (Project?.HasLayoutChanges != true)
         {
@@ -304,9 +315,5 @@ public partial class MainWindow
         GameStatus.Text = branch;
     }
 
-    public async Task NewRecordingAsync()
-    {
-        if (await ConfirmSaveChangesAsync())
-            await LaunchGame(true);
-    }
+    public Task NewRecordingAsync() => LaunchGame(true);
 }
