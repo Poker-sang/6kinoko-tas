@@ -12,7 +12,10 @@ public readonly record struct Cell(int Frame, int Action);
 
 public sealed record Edit(int Frame, int Action, bool Down);
 
-public readonly record struct FrameIntent(int SourceFrame, uint Mask);
+public readonly record struct FrameIntent(int SourceFrame, uint Mask)
+{
+    internal bool Down(int action) => (Mask & (1u << action)) != 0;
+}
 
 public sealed record ProjectManifest(
     int Version,
@@ -22,6 +25,33 @@ public sealed record ProjectManifest(
     FrameBookmark[]? Bookmarks = null);
 
 public sealed record FrameLayoutChange(long Id, int First, int Removed, int Inserted, bool Forward);
+
+internal sealed record EditPlan(int SourceCount, int? InvalidFrom, IReadOnlyList<FrameIntent> Frames)
+{
+    public bool ChangesLength => Frames.Count != SourceCount;
+
+    public void Write(string path)
+    {
+        if (SourceCount == 0)
+            throw new InvalidOperationException("空录制无法应用输入修改。");
+
+        if (InvalidFrom is not { } first || first < 0)
+            throw new InvalidOperationException("没有待执行的输入修改。");
+
+        AtomicFile.Write(path, stream =>
+        {
+            using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
+            writer.Write(ChangesLength ? "KTASED02"u8 : "KTASED01"u8);
+            writer.Write(Frames.Count);
+            writer.Write(first);
+            if (ChangesLength)
+                writer.Write(SourceCount);
+
+            foreach (var frame in Frames)
+                writer.Write(frame.Mask);
+        });
+    }
+}
 
 public sealed class TasProject
 {
@@ -112,31 +142,11 @@ public sealed class TasProject
     public bool IsEdited(int frame, int action) =>
         SourceFrame(frame) != frame || Down(frame, action) != (Source.Held(frame, action) > 0);
 
-    public bool Down(int frame, int action) => (_frames[frame].Mask & (1u << action)) != 0;
+    public bool Down(int frame, int action) => _frames[frame].Down(action);
 
     public uint Mask(int frame) => _frames[frame].Mask;
 
-    public void WriteEditPlan(string path)
-    {
-        if (Source.Count == 0)
-            throw new InvalidOperationException("空录制无法应用输入修改。");
-
-        if (InvalidFrom is not { } first || first < 0)
-            throw new InvalidOperationException("没有待执行的输入修改。");
-
-        AtomicFile.Write(path, stream =>
-        {
-            using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
-            writer.Write(FrameCount == Source.Count ? "KTASED01"u8 : "KTASED02"u8);
-            writer.Write(FrameCount);
-            writer.Write(first);
-            if (FrameCount != Source.Count)
-                writer.Write(Source.Count);
-
-            foreach (var frame in _frames)
-                writer.Write(frame.Mask);
-        });
-    }
+    public void WriteEditPlan(string path) => new EditPlan(Source.Count, InvalidFrom, _frames).Write(path);
 
     private void SetMask(int frame, uint mask)
     {
@@ -307,7 +317,10 @@ public sealed class TasProject
     public void Save(string path) => Save(path, null, null);
 
     public void Save(string path, string? initial, IEnumerable<FrameBookmark>? bookmarks,
-        IReadOnlyList<InitialFile>? expectedInitial = null)
+        IReadOnlyList<InitialFile>? expectedInitial = null) => SaveSnapshot(path, initial, bookmarks, expectedInitial);
+
+    internal EditPlan SaveSnapshot(string path, string? initial, IEnumerable<FrameBookmark>? bookmarks,
+        IReadOnlyList<InitialFile>? expectedInitial)
     {
         var marks = (bookmarks ?? EmbeddedBookmarks ?? []).ToArray();
         if (string.IsNullOrWhiteSpace(SourceName))
@@ -319,19 +332,23 @@ public sealed class TasProject
         var package = initial is not null
             ? RecordingPackage.Capture(Source, initial, [], expectedInitial)
             : new RecordingPackage(Source, [], EmbeddedRecording?.Initial ?? new());
+        // The recovery draft and simulation must use the same frame snapshot, even if editing resumes.
+        var frames = _frames.ToArray();
+        var plan = new EditPlan(Source.Count, InvalidFrom, frames);
         AtomicFile.Write(path, stream =>
         {
             using var zip = new ZipArchive(stream, ZipArchiveMode.Create, true);
             using (var raw = zip.CreateEntry("source.krec", CompressionLevel.Optimal).Open())
                 package.WriteTo(raw);
 
-            var manifest = new ProjectManifest(3, SourceName, [], [.. _frames], marks);
+            var manifest = new ProjectManifest(3, SourceName, [], frames, marks);
             using var json = zip.CreateEntry("project.json", CompressionLevel.Optimal).Open();
             JsonSerializer.Serialize(json, manifest, RecordingJsonContext.Default.ProjectManifest);
             // In create mode the entry stream counts uncompressed bytes, while ZipArchiveEntry.Length is unavailable.
             if (json.Position > ManifestLimit)
                 throw new InvalidDataException("项目清单超过大小限制。");
         });
+        return plan;
     }
 
     public static TasProject Load(string path)

@@ -34,7 +34,7 @@ public sealed class FileGameSession : IGameSession
 {
     private readonly string _executable, _root, _identity;
     private string? _playbackHash;
-    private TasProject? _editPlan;
+    private EditPlan? _editPlan;
 
     public double PlaybackSpeed { get; private set; } = 1;
 
@@ -235,21 +235,24 @@ public sealed class FileGameSession : IGameSession
         ct.ThrowIfCancellationRequested();
         VerifyPlaybackSource();
         var draft = Path.Combine(_root, "edit-" + Guid.NewGuid().ToString("N") + ".ktas");
-        project.Save(draft, Path.Combine(_root, "initial"), bookmarks, InitialSnapshot);
-        var frozen = TasProject.Load(draft);
+        var plan = project.SaveSnapshot(draft, Path.Combine(_root, "initial"), bookmarks, InitialSnapshot);
+        ct.ThrowIfCancellationRequested();
         await using var generated = CreatePlaybackSession(PlaybackSource, project.Source);
-        generated._editPlan = frozen;
-        generated.Progress += s => progress?.Report(new("重新模拟", s.Completed, frozen.FrameCount));
+        generated._editPlan = plan;
+        generated.Progress += s => progress?.Report(new("重新模拟", s.Completed, plan.Frames.Count));
         await generated.StartAsync(ct);
-        await generated.TargetAsync(frozen.FrameCount, ct);
+        await generated.TargetAsync(plan.Frames.Count, ct);
         var replay = await generated.FinishRecordingAsync();
-        if (replay.Count != frozen.FrameCount || replay.Identity != frozen.Source.Identity)
+        if (replay.Count != plan.Frames.Count || replay.Identity != _identity)
             throw new InvalidDataException("重新模拟的录制长度或身份不匹配。");
 
         for (var f = 0; f < replay.Count; f++)
-        for (var a = 0; a < Replay.ActionCount; a++)
-            if ((replay.Held(f, a) > 0) != frozen.Down(f, a))
-                throw new InvalidDataException($"重新模拟未执行预期输入：帧 {f}，动作 {a}。");
+        {
+            var frame = plan.Frames[f];
+            for (var a = 0; a < Replay.ActionCount; a++)
+                if ((replay.Held(f, a) > 0) != frame.Down(a))
+                    throw new InvalidDataException($"重新模拟未执行预期输入：帧 {f}，动作 {a}。");
+        }
 
         var verified = CreatePlaybackSession(generated.BranchPath, replay);
         try
@@ -319,7 +322,7 @@ public sealed class FileGameSession : IGameSession
 
         VerifyInitialFiles(InitialFiles(saves));
         var branch = Path.Combine(run, "branch.krec");
-        _editPlan?.WriteEditPlan(Path.Combine(bridge, "edit.bin"));
+        _editPlan?.Write(Path.Combine(bridge, "edit.bin"));
         var start = new ProcessStartInfo(_executable)
         {
             UseShellExecute = false,
@@ -359,8 +362,7 @@ public sealed class FileGameSession : IGameSession
         try
         {
             await WaitAsync(s => s.Completed >= 1 && s.Paused, TimeSpan.FromSeconds(30), ct);
-            if (_editPlan is not null &&
-                !Supports(_editPlan.FrameCount == _editPlan.Source.Count ? "edits-v1" : "edits-v2"))
+            if (_editPlan is not null && !Supports(_editPlan.ChangesLength ? "edits-v2" : "edits-v1"))
                 throw new NotSupportedException("游戏版本不支持输入重新模拟，请用新版游戏程序重新打开录制。");
 
             if (PlaybackSpeed != 1)

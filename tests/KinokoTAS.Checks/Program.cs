@@ -1751,10 +1751,11 @@ internal static class Program
             "resimulation keeps the original session and edits intact in a separate directory");
         var longer = new TasProject(Replay.Load(replay), "longer.krec");
         longer.InsertFrames(2, 3);
-        await using var longerSession = await editSession.ResimulateAsync(longer);
+        await using var longerSession = await editSession.ResimulateAsync(longer, new TestProgress(_ => longer.Undo()));
         var longerReplay = Replay.Load(longerSession.PlaybackSource!);
-        Check(longerReplay.Count == 183 && longerReplay.Released(2, 4) && longerReplay.Held(5, 4) == 1,
-            "inserted blank frames regenerate release and duration checkpoints");
+        Check(longer.FrameCount == 180 && longerReplay.Count == 183 && longerReplay.Released(2, 4) &&
+              longerReplay.Held(5, 4) == 1,
+            "inserted frames regenerate release and duration even if the draft is undone during simulation");
         var appended = new TasProject(Replay.Load(replay), "appended.krec");
         appended.InsertFrames(appended.FrameCount, 2);
         await using var appendedSession = await editSession.ResimulateAsync(appended);
