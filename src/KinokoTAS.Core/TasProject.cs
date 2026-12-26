@@ -13,7 +13,8 @@ public readonly record struct Cell(int Frame, int Action);
 
 public sealed record Edit(int Frame, int Action, bool Down);
 
-public readonly record struct FrameIntent([property: JsonRequired] int SourceFrame, [property: JsonRequired] uint Mask)
+[JsonConverter(typeof(FrameIntentConverter))]
+public readonly record struct FrameIntent(int SourceFrame, uint Mask)
 {
     internal bool Down(int action) => (Mask & (1u << action)) != 0;
 }

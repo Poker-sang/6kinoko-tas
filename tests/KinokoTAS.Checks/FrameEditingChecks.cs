@@ -158,5 +158,7 @@ internal static class FrameEditingChecks
             "a missing mask cannot release every input");
         RejectLayout<JsonException>("missing-frame.ktas", """[{"Mask":0}]""",
             "a missing source cannot become frame zero");
+        RejectLayout<JsonException>("duplicate-mask.ktas", """[{"Mask":18,"SourceFrame":0,"Mask":0}]""",
+            "a second mask cannot override a draft frame's input");
     }
 }
