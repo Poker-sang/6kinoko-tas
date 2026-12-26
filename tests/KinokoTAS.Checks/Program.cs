@@ -74,57 +74,82 @@ internal static class Program
 
     private static byte[] Fixture(int count = 180, uint[]? masks = null)
     {
-        using var s = new MemoryStream();
-        using var w = new BinaryWriter(s);
-        w.Write("KINORPL1"u8);
-        w.Write(1u);
-        w.Write(19u);
-        w.Write(System.Text.Encoding.ASCII.GetBytes(new string('a', 64)));
-        var chain = 14695981039346656037;
-        var held = new int[19];
-        for (var f = 0; f < count; f++)
+        using var recording = new FakeRecording();
+        for (var frame = 0; frame < count; frame++)
+            recording.Append(masks?[frame]);
+
+        return recording.Snapshot();
+    }
+
+    private sealed class FakeRecording : IDisposable
+    {
+        private readonly MemoryStream _prefix = new();
+        private readonly BinaryWriter _writer;
+        private readonly int[] _held = new int[19];
+        private ulong _chain = 14695981039346656037;
+
+        public long Count { get; private set; }
+
+        public FakeRecording()
         {
-            using var frame = new MemoryStream();
-            using var fw = new BinaryWriter(frame);
-            fw.Write((ulong) f);
-            var previous = (int[]) held.Clone();
-            for (var a = 0; a < 19; a++)
-            {
-                var down = masks is null ? (a == 4 && f < 60 || a == 1) : (masks[f] & (1u << a)) != 0;
-                held[a] = down ? held[a] + 1 : 0;
-                fw.Write(held[a]);
-            }
-
-            for (var a = 0; a < 19; a++)
-                fw.Write((byte) (previous[a] > 0 && held[a] == 0 ? 1 : 0));
-
-            fw.Write(0);
-            fw.Write(0);
-            for (var a = 0; a < 6; a++)
-                fw.Write(0);
-
-            fw.Write(new byte[4]);
-            for (var a = 0; a < 10; a++)
-                fw.Write(a == 0 ? 258 : 0);
-
-            fw.Write((uint) (1000 + f * 1000 / 60));
-            fw.Write(42u);
-            fw.Write(42u);
-            fw.Write((ulong) f * 17 + (masks is null ? 0 : masks[f]));
-            var b = frame.ToArray();
-            if (b.Length != 199)
-                throw new Exception("fixture size");
-
-            w.Write((byte) 1);
-            w.Write(b);
-            w.Write(Replay.Hash(b));
-            chain = Replay.Hash(b, chain);
+            _writer = new(_prefix);
+            _writer.Write("KINORPL1"u8);
+            _writer.Write(1u);
+            _writer.Write(19u);
+            _writer.Write(System.Text.Encoding.ASCII.GetBytes(new string('a', 64)));
         }
 
-        w.Write((byte) 0);
-        w.Write((ulong) count);
-        w.Write(chain);
-        return s.ToArray();
+        public void Append(uint? mask)
+        {
+            _writer.Write((byte) 1);
+            var start = (int) _prefix.Position;
+            _writer.Write((ulong) Count);
+            Span<byte> released = stackalloc byte[19];
+            for (var a = 0; a < _held.Length; a++)
+            {
+                var down = mask is { } input ? (input & (1u << a)) != 0 : a == 4 && Count < 60 || a == 1;
+                released[a] = (byte) (_held[a] > 0 && !down ? 1 : 0);
+                _held[a] = down ? _held[a] + 1 : 0;
+                _writer.Write(_held[a]);
+            }
+
+            _writer.Write(released);
+            for (var a = 0; a < 8; a++)
+                _writer.Write(0);
+
+            _writer.Write(0u);
+            for (var a = 0; a < 10; a++)
+                _writer.Write(a == 0 ? 258 : 0);
+
+            _writer.Write((uint) (1000 + Count * 1000 / 60));
+            _writer.Write(42u);
+            _writer.Write(42u);
+            _writer.Write((ulong) Count * 17 + mask.GetValueOrDefault());
+            var record = _prefix.GetBuffer().AsSpan(start, (int) _prefix.Position - start);
+            if (record.Length != 199)
+                throw new Exception("fixture size");
+
+            _chain = Replay.Hash(record, _chain);
+            _writer.Write(Replay.Hash(record));
+            Count++;
+        }
+
+        public void WritePrefix(Stream output) => _prefix.WriteTo(output);
+
+        public byte[] Snapshot()
+        {
+            // A snapshot has its own trailer. The live prefix must remain appendable.
+            var bytes = new byte[_prefix.Length + 17];
+            using var stream = new MemoryStream(bytes);
+            WritePrefix(stream);
+            using var writer = new BinaryWriter(stream);
+            writer.Write((byte) 0);
+            writer.Write((ulong) Count);
+            writer.Write(_chain);
+            return bytes;
+        }
+
+        public void Dispose() => _writer.Dispose();
     }
 
     [STAThread]
@@ -1250,7 +1275,7 @@ internal static class Program
         if (Environment.GetEnvironmentVariable("KINOKO_REPLAY_DETAILS") is { } details)
             File.WriteAllText(Path.Combine(bridge, "details-path.txt"), details);
 
-        long seq = 0, count = 0, target = 1;
+        long seq = 0, target = 1;
         bool live = args.Contains("--record"), run = false;
         if (args.Contains("--tas-window"))
             File.WriteAllText(
@@ -1285,8 +1310,7 @@ internal static class Program
                 "KTAS1 edits-v1 edits-v2 pacing-v1 pacing-075-v1 snapshot-v1 focus-v1" +
                 (File.Exists(Path.Combine(Arg("--save-dir"), "legacy-pacing.dat")) ? "" : " seek-fast-v1"));
 
-        var recorded = new List<uint>();
-        byte[] Current() => Fixture((int) count, [.. recorded]);
+        using var recording = new FakeRecording();
         var published = (Sequence: -1L, Count: -1L, Phase: "");
         for (var tick = 0; tick < 15000; tick++)
         {
@@ -1304,21 +1328,18 @@ internal static class Program
                     {
                         case "stop":
                             if (File.Exists(Path.Combine(bridge, "final-step.txt")))
-                            {
-                                recorded.Add(0);
-                                count++;
-                            }
+                                recording.Append(0);
 
-                            File.WriteAllBytes(output, Current());
+                            File.WriteAllBytes(output, recording.Snapshot());
                             return 0;
                         case "pause":
                             run = false;
-                            target = count;
+                            target = recording.Count;
                             break;
                         case "snapshot":
                             run = false;
-                            target = count;
-                            File.WriteAllBytes(Path.Combine(bridge, "recording.krec"), Current());
+                            target = recording.Count;
+                            File.WriteAllBytes(Path.Combine(bridge, "recording.krec"), recording.Snapshot());
                             break;
                         case "focus":
                             File.WriteAllText(Path.Combine(bridge, "focus-observed.txt"), "yes");
@@ -1342,7 +1363,7 @@ internal static class Program
                         case "takeover":
                             live = true;
                             run = false;
-                            target = count;
+                            target = recording.Count;
                             break;
                     }
                 }
@@ -1351,18 +1372,18 @@ internal static class Program
             {
             }
 
-            if ((run || count < target) && (live || count < total))
+            if ((run || recording.Count < target) && (live || recording.Count < total))
             {
-                if (plan is not null && count >= first)
+                if (plan is not null && recording.Count >= first)
                     live = true;
 
                 uint value = 0;
                 if (plan is not null)
-                    value = plan[count];
+                    value = plan[recording.Count];
                 else if (!live && source is not null)
                 {
                     for (var a = 0; a < Replay.ActionCount; a++)
-                        if (source.Held((int) count, a) > 0)
+                        if (source.Held((int) recording.Count, a) > 0)
                             value |= 1u << a;
                 }
                 else
@@ -1377,49 +1398,46 @@ internal static class Program
                     }
                 }
 
-                recorded.Add(value);
-                count++;
+                recording.Append(value);
             }
 
-            if (fault == "fail-verification" && plan is null && count >= 2 && source?.Checkpoint(0) > 0)
+            if (fault == "fail-verification" && plan is null && recording.Count >= 2 && source?.Checkpoint(0) > 0)
             {
                 AtomicFile.Write(Path.Combine(bridge, "error.txt"), s => s.Write("Injected checkpoint divergence"u8));
                 return 3;
             }
 
-            if (!live && count >= total)
+            if (!live && recording.Count >= total)
             {
                 run = false;
-                target = count;
+                target = recording.Count;
             }
 
-            var phase = (run || count < target) ? (live ? "live" : "playing") : (live ? "live-paused" : "paused");
+            var phase = run || recording.Count < target
+                ? (live ? "live" : "playing")
+                : (live ? "live-paused" : "paused");
             // Like the bridge, acknowledge new commands even at the same frame, but leave idle files alone.
-            if (published == (seq, count, phase))
+            if (published == (seq, recording.Count, phase))
                 continue;
 
             try
             {
-                AtomicFile.Write(output, s =>
-                {
-                    var bytes = Current();
-                    s.Write(bytes.AsSpan(0, bytes.Length - 17));
-                });
+                AtomicFile.Write(output, recording.WritePrefix);
                 AtomicFile.Write(Path.Combine(bridge, "state.txt"), s =>
                 {
                     using var w = new StreamWriter(s, leaveOpen: true);
-                    w.Write($"KTAS1 {seq} {count} {total} {phase}\n");
+                    w.Write($"KTAS1 {seq} {recording.Count} {total} {phase}\n");
                 });
                 AtomicFile.Write(Path.Combine(bridge, "image.rgba"), s =>
                 {
                     using var w = new BinaryWriter(s, System.Text.Encoding.UTF8, true);
                     w.Write("KTASIMG1"u8);
-                    w.Write(count);
+                    w.Write(recording.Count);
                     w.Write(1);
                     w.Write(1);
-                    w.Write(new byte[] { (byte) count, 20, 30, 255 });
+                    w.Write(new byte[] { (byte) recording.Count, 20, 30, 255 });
                 });
-                published = (seq, count, phase);
+                published = (seq, recording.Count, phase);
             }
             catch (IOException)
             {
