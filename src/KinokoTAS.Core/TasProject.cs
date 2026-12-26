@@ -174,7 +174,7 @@ public sealed class TasProject
         if (first < 0 || last < first || last >= FrameCount || (uint) action >= Replay.ActionCount)
             throw new ArgumentOutOfRangeException(nameof(first));
 
-        List<(int Frame, uint Before, uint After)>? changes = null;
+        List<MaskChange>? changes = null;
         var changed = false;
         var bit = 1u << action;
         for (var frame = first; frame <= last; frame++)
@@ -186,7 +186,7 @@ public sealed class TasProject
             if (_paintingBefore is not null)
                 _ = _paintingBefore.TryAdd(frame, before);
             else
-                (changes ??= []).Add((frame, before, after));
+                AddMaskChange(changes ??= [], frame, bit);
 
             SetMask(frame, after);
             changed = true;
@@ -199,11 +199,30 @@ public sealed class TasProject
             Changed?.Invoke();
     }
 
-    private void RememberMasks(IReadOnlyList<(int Frame, uint Before, uint After)> changes) =>
-        Remember(forward =>
+    private readonly record struct MaskChange(int First, int Last, uint Bits);
+
+    private static void AddMaskChange(List<MaskChange> changes, int frame, uint bits)
+    {
+        if (changes.Count > 0)
+        {
+            var last = changes[^1];
+            if (last.Bits == bits && (frame == last.Last + 1 || frame == last.First - 1))
+            {
+                changes[^1] = new(Math.Min(frame, last.First), Math.Max(frame, last.Last), bits);
+                return;
+            }
+        }
+
+        changes.Add(new(frame, frame, bits));
+    }
+
+    // Each frame occurs once per operation. Toggling just the changed bits works in both directions.
+    private void RememberMasks(List<MaskChange> changes) =>
+        Remember(_ =>
         {
             foreach (var change in changes)
-                SetMask(change.Frame, forward ? change.After : change.Before);
+                for (var frame = change.First; frame <= change.Last; frame++)
+                    SetMask(frame, Mask(frame) ^ change.Bits);
         });
 
     private void Remember(Action<bool> change)
@@ -230,9 +249,15 @@ public sealed class TasProject
             return;
 
         _paintingBefore = null;
-        var changes = original.Select(entry => (Frame: entry.Key, Before: entry.Value, After: Mask(entry.Key)))
-            .Where(change => change.Before != change.After).ToArray();
-        if (changes.Length > 0)
+        List<MaskChange>? changes = null;
+        foreach (var (frame, before) in original)
+        {
+            var bits = before ^ Mask(frame);
+            if (bits != 0)
+                AddMaskChange(changes ??= [], frame, bits);
+        }
+
+        if (changes is not null)
             RememberMasks(changes);
 
         Changed?.Invoke();

@@ -24,9 +24,14 @@ internal static class FrameEditingChecks
             project.FrameCount == 182 && project.SourceFrame(2) == -1 && project.SourceFrame(4) == 2 &&
             !project.Down(7, 4), "insert preserves shifted input edits and original mapping");
         var before = Enumerable.Range(0, project.FrameCount).Select(project.Mask).ToArray();
+        project.SetRange(4, 12, 4, false);
+        project.Undo();
+        Check(Enumerable.Range(0, project.FrameCount).Select(project.Mask).SequenceEqual(before),
+            "range undo skips unchanged frames between two edited spans");
         project.BeginPaint();
         project.SetRange(2, 5, 5, true);
         project.SetRange(4, 7, 5, true);
+        project.SetRange(4, 7, 4, false);
         project.EndPaint();
         project.Undo();
         Check(Enumerable.Range(0, project.FrameCount).Select(project.Mask).SequenceEqual(before),
@@ -36,7 +41,8 @@ internal static class FrameEditingChecks
         project.SetRange(2, 7, 5, false);
         project.EndPaint();
         project.Redo();
-        Check(project.Down(2, 5) && project.Down(7, 5), "a cancelled-out stroke keeps the previous redo span");
+        Check(project.Down(2, 5) && project.Down(7, 5) && !project.Down(4, 4) && !project.Down(6, 4),
+            "a cancelled-out stroke keeps the previous multi-action redo span");
         project.Undo();
         project.DeleteFrames(3, 5);
         Check(project is { FrameCount: 177, EditCount: 5, InvalidFrom: 2 },
