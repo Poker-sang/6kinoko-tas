@@ -3,10 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace KinokoTAS.Core;
 
-public sealed record FrameBookmark(int Frame, string Name)
+public sealed record FrameBookmark([property: JsonRequired] int Frame, string Name)
 {
     public override string ToString() => $"{Name}  ·  第 {Frame} 帧";
 }

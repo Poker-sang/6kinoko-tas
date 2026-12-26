@@ -1142,12 +1142,17 @@ internal static class Program
             var previousProject = cleanWindow.Project;
             var badSidecar = Path.Combine(output, "bad-sidecar.krec");
             File.WriteAllBytes(badSidecar, Fixture(1));
-            File.WriteAllText(badSidecar + ".bookmarks.json", "[null]");
-            WaitForUi(cleanWindow.OpenPathAsync(badSidecar));
-            Check(previousProject is not null && ReferenceEquals(cleanWindow.Project, previousProject) &&
-                  cleanWindow.RecordingSavePath == savePath && switching.IsRunning &&
-                  cleanWindow.FindControl<Image>("GameImage")!.Source is not null,
-                "invalid legacy bookmarks leave the active playback, project and save destination intact");
+            string[] invalidMarks = ["null", """{"Name":"missing"}""", """{"Frame":1,"Frame":0,"Name":"duplicate"}"""];
+            foreach (var invalidMark in invalidMarks)
+            {
+                File.WriteAllText(badSidecar + ".bookmarks.json", $"[{invalidMark}]");
+                WaitForUi(cleanWindow.OpenPathAsync(badSidecar));
+                Check(previousProject is not null && ReferenceEquals(cleanWindow.Project, previousProject) &&
+                      cleanWindow.RecordingSavePath == savePath && switching.IsRunning &&
+                      cleanWindow.FindControl<Image>("GameImage")!.Source is not null,
+                    $"invalid bookmark {invalidMark} leaves playback, project and save destination intact");
+            }
+
             var switchingTimeline = cleanWindow.FindControl<TimelineControl>("Timeline")!;
             var header = switchingTimeline.TranslatePoint(
                 new Point(TimelineControl.FrameWidth + 5, 5), cleanWindow)!.Value;

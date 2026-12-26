@@ -125,26 +125,38 @@ internal static class FrameEditingChecks
         }
 
         Check(rejected, "draft without embedded initial state is rejected");
-        var invalid = Path.Combine(output, "invalid-layout.ktas");
-        File.Copy(draft, invalid);
-        using (var zip = ZipFile.Open(invalid, ZipArchiveMode.Update))
+
+        void RejectLayout<TException>(string file, string frames, string reason) where TException : Exception
         {
-            zip.GetEntry("project.json")!.Delete();
-            using var json = zip.CreateEntry("project.json").Open();
-            JsonSerializer.Serialize(json, new ProjectManifest(3, "invalid.krec", [], [new(2, 0), new(1, 0)], []),
-                RecordingJsonContext.Default.ProjectManifest);
+            var invalid = Path.Combine(output, file);
+            File.Copy(draft, invalid);
+            using (var zip = ZipFile.Open(invalid, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("project.json")!.Delete();
+                using var json = new StreamWriter(zip.CreateEntry("project.json").Open());
+                json.Write($$"""
+                    {"Version":3,"SourceName":"invalid.krec","Edits":[],"Frames":{{frames}},"Bookmarks":[]}
+                    """);
+            }
+
+            try
+            {
+                TasProject.Load(invalid);
+            }
+            catch (TException)
+            {
+                Console.WriteLine("PASS " + reason);
+                return;
+            }
+
+            throw new Exception(reason);
         }
 
-        rejected = false;
-        try
-        {
-            TasProject.Load(invalid);
-        }
-        catch (InvalidDataException)
-        {
-            rejected = true;
-        }
-
-        Check(rejected, "non-monotonic source mappings rejected");
+        RejectLayout<InvalidDataException>("invalid-layout.ktas",
+            """[{"SourceFrame":2,"Mask":0},{"SourceFrame":1,"Mask":0}]""", "non-monotonic source mappings rejected");
+        RejectLayout<JsonException>("missing-mask.ktas", """[{"SourceFrame":0}]""",
+            "a missing mask cannot release every input");
+        RejectLayout<JsonException>("missing-frame.ktas", """[{"Mask":0}]""",
+            "a missing source cannot become frame zero");
     }
 }
