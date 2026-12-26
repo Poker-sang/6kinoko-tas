@@ -427,8 +427,11 @@ internal static class Program
                 {
                     window.FindControl<TextBox>("BookmarkName")!.Focus();
                     WaitForUi(window.PauseOnDeactivateAsync());
-                    Check(uiSession.ReadState()!.Sequence > sequence,
-                        "blocked input release on focus loss still lets the embedded session acknowledge pause");
+                    window.RefreshGameView();
+                    Check(uiSession.ReadState()!.Sequence > sequence &&
+                          window.FindControl<TextBlock>("EngineLabel")!.Text!.Contains("已暂停") &&
+                          window.FindControl<TextBlock>("GameStatus")!.Text!.Contains("发送输入失败"),
+                        "blocked input release on focus loss still displays the acknowledged pause and input error");
                     sequence = uiSession.ReadState()!.Sequence;
                     blockedConfirmation = window.ConfirmContentAsync("验证录制", "确认回放", "开始", "取消");
                 }

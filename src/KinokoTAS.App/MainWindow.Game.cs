@@ -54,13 +54,20 @@ public partial class MainWindow
     private void ReleaseGameInput()
     {
         _input.Clear();
+        _ = TrySendGameInput(0);
+    }
+
+    private bool TrySendGameInput(uint mask)
+    {
         try
         {
-            _game?.Input(0);
+            _game?.Input(mask);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            GameStatus.Text = ex.Message;
+            GameStatus.Text = "发送输入失败：" + ex.Message;
+            return false;
         }
     }
 

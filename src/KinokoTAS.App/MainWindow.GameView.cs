@@ -50,7 +50,7 @@ public partial class MainWindow
                     _orderedGameWindow = handle;
             }
 
-            _game.Input(CurrentMask());
+            var inputSent = TrySendGameInput(CurrentMask());
             var state = _game.ReadState();
             if (state is not null)
                 _playbackState = state;
@@ -74,6 +74,9 @@ public partial class MainWindow
             EngineLabel.Text = $"{phase} · 已完成 {state.Completed} 帧";
             FrameLabel.Text = Math.Max(0, state.Completed - 1).ToString("D6");
             FrameDetails.Text = $"时间 {Math.Max(0, state.Completed - 1) / 60.0:F2} 秒";
+            if (!inputSent)
+                return;
+
             if (_seeking is not null)
             {
                 GameStatus.Text = _operationProgress ?? $"正在定位：{state.Completed:N0} / {_seekTarget:N0} 帧（Esc 取消）";
