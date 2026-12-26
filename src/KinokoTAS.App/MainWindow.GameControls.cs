@@ -78,7 +78,7 @@ public partial class MainWindow
 
     private void GameKeyDown(object? s, KeyEventArgs e)
     {
-        if (e.Handled)
+        if (e.Handled || e.Key is Key.Tab)
             return;
 
         _input.Press(e.Key);

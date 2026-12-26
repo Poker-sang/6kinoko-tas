@@ -454,10 +454,23 @@ internal static class Program
             Check(!Directory.GetFiles(uiSession.SessionDirectory, "command.txt", SearchOption.AllDirectories).Any(),
                 "startup focus loss does not pause before first frame");
             WaitForUi(connect);
+            var statePath = Directory.GetFiles(uiSession.SessionDirectory, "state.txt", SearchOption.AllDirectories)
+                .Single();
+            var inputPath = Path.Combine(Path.GetDirectoryName(statePath)!, "input.txt");
+            string InputMask() => File.ReadAllText(inputPath).TrimEnd().Split(' ')[1];
+
+            var previewPanel = window.FindControl<Border>("GamePanel")!;
+            previewPanel.Focus();
+            window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+            window.RefreshGameView();
+            var heldDirection = InputMask() != "0";
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            Check(heldDirection && !previewPanel.IsFocused && InputMask() == "0",
+                "Tab leaves the preview and releases held input before key-up");
+            window.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
             if (OperatingSystem.IsWindows())
             {
-                var statePath = Directory.GetFiles(uiSession.SessionDirectory, "state.txt", SearchOption.AllDirectories)
-                    .Single();
                 var heldState = new FileStream(statePath, FileMode.Open, FileAccess.Read, FileShare.None);
                 var releaseState = Task.Run(() =>
                 {
@@ -481,9 +494,8 @@ internal static class Program
                     Check(reported, "persistent mailbox access conflict remains visible after bounded retries");
                 }
 
-                window.FindControl<Border>("GamePanel")!.Focus();
+                previewPanel.Focus();
                 window.RefreshGameView();
-                var inputPath = Path.Combine(Path.GetDirectoryName(statePath)!, "input.txt");
                 var sequence = uiSession.ReadState()!.Sequence;
                 Task<bool> blockedConfirmation;
                 using (var heldInput = File.Open(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -821,7 +833,7 @@ internal static class Program
             window.FindControl<TextBox>("BookmarkName")!.Focus();
             PressUndo();
             Check(window.Project.CanUndo, "text field undo stays local to the text field");
-            window.FindControl<Border>("GamePanel")!.Focus();
+            previewPanel.Focus();
             PressUndo();
             Check(!window.HasUnsavedChanges && !window.Title!.Contains(" *") && window.Project.CanRedo,
                 "Ctrl+Z in preview clears the title star when undo returns to the saved input");
@@ -833,7 +845,7 @@ internal static class Program
             Check(window.Project is null && !window.FindControl<Control>("RedoButton")!.IsEnabled &&
                   !window.FindControl<Control>("SaveButton")!.IsEnabled,
                 "takeover keeps the old draft and redo history out of live commands");
-            Check(window.FindControl<Border>("GamePanel")!.IsFocused, "record takeover focuses embedded game preview");
+            Check(previewPanel.IsFocused, "record takeover focuses embedded game preview");
             Check(
                 !window.FindControl<Control>("PlayGameButton")!.IsVisible &&
                 window.FindControl<Control>("PauseGameButton")!.IsVisible,
@@ -926,8 +938,7 @@ internal static class Program
                   markList.Items.OfType<FrameBookmark>().SequenceEqual(coveredMarks),
                 "takeover undo restores the source, redo history, original playhead and all bookmarks");
             // Shortcuts are routed through the preview, while text undo remains local.
-            var panel = window.FindControl<Border>("GamePanel")!;
-            panel.Focus();
+            previewPanel.Focus();
             var nextFrame = timeline.Playhead + 1;
             window.KeyPress(Key.F10, RawInputModifiers.None, PhysicalKey.F10, null);
             var playButton = window.FindControl<Control>("PlayGameButton")!;
