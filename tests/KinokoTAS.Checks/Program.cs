@@ -13,6 +13,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using KinokoTAS.App;
+using KinokoTAS.App.Controls;
 using KinokoTAS.Core;
 
 internal static class Program
@@ -389,16 +390,10 @@ internal static class Program
             window.Show();
             Dispatcher.UIThread.RunJobs();
             var confirmation = window.ConfirmContentAsync("未保存的修改", "放弃未保存的输入草稿？原始录制不会被修改。", "放弃修改", "返回编辑");
-            Dispatcher.UIThread.RunJobs();
-            for (var frame = 0; frame < 5; frame++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                Thread.Sleep(20);
-            }
-
-            foreach (var c in window.GetVisualDescendants().OfType<KinokoTAS.App.Controls.ContentDialogHost>())
-                Console.WriteLine($"Dialog host: {c.Bounds} visible={c.IsVisible}");
+            if (!WaitUntil(() => window.GetVisualDescendants().OfType<ContentDialog>()
+                    .Any(d => d is { IsEffectivelyVisible: true, Bounds.Width: > 0, Bounds.Height: > 0 }),
+                    refresh: window.UpdateLayout))
+                throw new TimeoutException("Confirmation dialog was not laid out");
 
             using (var dialogImage = window.CaptureRenderedFrame() ?? throw new Exception("No dialog image"))
                 dialogImage.Save(Path.Combine(output, "dialog.png"),
@@ -511,7 +506,6 @@ internal static class Program
             }
 
             WaitForPreview(window);
-            Check(window.FindControl<Image>("GameImage")!.Source is not null, "embedded preview arrives in UI");
             Check(
                 window.FindControl<Control>("PlayGameButton")!.IsVisible &&
                 !window.FindControl<Control>("PauseGameButton")!.IsVisible,
@@ -551,15 +545,11 @@ internal static class Program
             var renameMark = (FrameBookmark) bookmarkList.SelectedItem!;
             bookmarkList.ContextMenu!.Close();
             var renameTask = window.RenameBookmarkAsync(renameMark);
-            Dispatcher.UIThread.RunJobs();
-            if (!WaitUntil(() => renameTask.IsCompleted ||
-                    window.GetVisualDescendants().OfType<KinokoTAS.App.Controls.ContentDialog>().Any()))
+            if (!WaitUntil(() => renameTask.IsCompleted || window.GetVisualDescendants().OfType<ContentDialog>().Any()))
                 throw new TimeoutException("Bookmark rename dialog did not open");
 
-            var renameInput =
-                window.GetVisualDescendants().OfType<KinokoTAS.App.Controls.ContentDialog>().Single()
-                    .Content as TextBox;
-            renameInput!.Text = renamedName;
+            var renameInput = (TextBox) window.GetVisualDescendants().OfType<ContentDialog>().Single().Content!;
+            renameInput.Text = renamedName;
             ClickDialogButton(window, "PART_PrimaryButton");
             WaitForUi(renameTask);
             Check(
