@@ -392,6 +392,43 @@ internal static class Program
             packedSession.StopAsync().GetAwaiter().GetResult();
             AppBuilder.Configure<App>().UseSkia().UseHeadless(new() { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
+            if (OperatingSystem.IsWindows())
+            {
+                var profile = Path.Combine(output, "migration");
+                var legacy = Path.Combine(profile, "KinokoTAS");
+                var current = Path.Combine(profile, "6kinokoTAS");
+                var cache = Path.Combine(legacy, "bookmarks", replay.Sha256.ToUpperInvariant() + ".json");
+                RecordingLibrary.SaveBookmarks(cache, marks);
+                var settings = $$"""{"GameExe":"{{System.Text.Json.JsonEncodedText.Encode(fakeExe)}}","Embedded":true}""";
+                File.WriteAllText(Path.Combine(legacy, "settings.json"), settings);
+                using (File.Open(cache, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    var interrupted = new MainWindow(profile, output);
+                    interrupted.Show();
+                    Check(!Directory.Exists(current), "interrupted migration leaves no partial profile");
+                    interrupted.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                var retry = new MainWindow(profile, output);
+                retry.Show();
+                WaitForUi(retry.OpenPathAsync(replayPath));
+                Check(retry.FindControl<ListBox>("BookmarkList")!.Items.Cast<FrameBookmark>().SequenceEqual(marks) &&
+                      File.Exists(cache), "next window migrates the original bookmark cache after a failed copy");
+                var preferences = Path.Combine(current, "settings.json");
+                using (File.Open(preferences, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    var restart = retry.RestartGameAsync();
+                    ClickDialogButton(retry, "PART_CloseButton");
+                    WaitForUi(restart);
+                }
+
+                Check(File.ReadAllText(preferences) == settings && retry.CurrentGameProcessId == 0,
+                    "locked preferences preserve settings and still allow cancelling playback confirmation");
+                retry.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+
             var localApplicationData = Path.Combine(output, "profile");
             MainWindow CreateWindow() => new(localApplicationData, output);
 

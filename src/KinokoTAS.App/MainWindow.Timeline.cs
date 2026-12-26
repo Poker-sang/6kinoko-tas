@@ -46,7 +46,7 @@ public partial class MainWindow
             _documentUnsaved = true;
 
         Project = project;
-        _bookmarkFile = BookmarkCache(project.Source);
+        _bookmarkFile = _settings.IsReadOnly ? null : BookmarkCache(project.Source);
         _timelineSource = path;
         Timeline.LiveMasks = null;
         Refresh();

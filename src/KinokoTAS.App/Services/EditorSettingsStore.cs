@@ -1,18 +1,46 @@
+using System;
 using System.IO;
 using System.Text.Json;
+using KinokoTAS.Core;
 
 namespace KinokoTAS.App.Services;
 
-internal sealed class EditorSettingsStore(string localApplicationData)
+internal sealed class EditorSettingsStore
 {
-    public string Path { get; } = ResolvePath(localApplicationData);
+    public string DirectoryPath { get; }
+
+    public bool IsReadOnly { get; }
+
+    private string SettingsPath => Path.Combine(DirectoryPath, "settings.json");
+
+    public EditorSettingsStore(string localApplicationData)
+    {
+        DirectoryPath = Path.Combine(localApplicationData, "6kinokoTAS");
+        var legacy = Path.Combine(localApplicationData, "KinokoTAS");
+        if (Directory.Exists(DirectoryPath) || !Directory.Exists(legacy))
+            return;
+
+        try
+        {
+            Migrate(legacy, DirectoryPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Another window may already have published the complete directory.
+            if (Directory.Exists(DirectoryPath))
+                return;
+
+            DirectoryPath = legacy;
+            IsReadOnly = true;
+        }
+    }
 
     public EditorSettings? Read()
     {
         try
         {
-            return File.Exists(Path)
-                ? JsonSerializer.Deserialize(File.ReadAllText(Path), SettingsJsonContext.Default.EditorSettings)
+            return File.Exists(SettingsPath)
+                ? JsonSerializer.Deserialize(File.ReadAllText(SettingsPath), SettingsJsonContext.Default.EditorSettings)
                 : null;
         }
         catch
@@ -21,27 +49,44 @@ internal sealed class EditorSettingsStore(string localApplicationData)
         }
     }
 
-    public void Write(EditorSettings settings)
+    public bool TryWrite(EditorSettings settings)
     {
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-        File.WriteAllText(Path, JsonSerializer.Serialize(settings, SettingsJsonContext.Default.EditorSettings));
+        if (IsReadOnly)
+            return false;
+
+        try
+        {
+            Directory.CreateDirectory(DirectoryPath);
+            AtomicFile.Write(SettingsPath,
+                stream => JsonSerializer.Serialize(stream, settings, SettingsJsonContext.Default.EditorSettings));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
-    private static string ResolvePath(string root)
+    private static void Migrate(string legacy, string current)
     {
-        var current = System.IO.Path.Combine(root, "6kinokoTAS");
-        var legacy = System.IO.Path.Combine(root, "KinokoTAS");
-        if (!Directory.Exists(current) && Directory.Exists(legacy))
+        // The presence of the current directory marks migration complete, including after a restart.
+        var staging = current + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        Directory.CreateDirectory(staging);
+        try
         {
-            Directory.CreateDirectory(current);
-            foreach (var file in Directory.GetFiles(legacy, "*", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(legacy, "*", SearchOption.AllDirectories))
             {
-                var destination = System.IO.Path.Combine(current, System.IO.Path.GetRelativePath(legacy, file));
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(destination)!);
-                File.Copy(file, destination, false);
+                var destination = Path.Combine(staging, Path.GetRelativePath(legacy, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(file, destination);
             }
-        }
 
-        return System.IO.Path.Combine(current, "settings.json");
+            Directory.Move(staging, current);
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+        }
     }
 }

@@ -23,13 +23,20 @@ public partial class MainWindow
     private string? _gameExe;
     private string? _operationError;
 
-    private void SaveSettings() => _settings.Write(new(_gameExe, EmbeddedOption.IsChecked == true, _ffmpegExe));
+    private void SaveSettings()
+    {
+        if (!_settings.TryWrite(new(_gameExe, EmbeddedOption.IsChecked == true, _ffmpegExe)))
+            StatusLabel.Text = "无法保存设置，本次选择仍然有效。";
+    }
 
     private async void ChangeGameClick(object? sender, RoutedEventArgs e) =>
         await Operate(() => PickGame(change: true));
 
     private void InitializeGamePanel()
     {
+        if (_settings.IsReadOnly)
+            StatusLabel.Text = "旧设置和书签缓存迁移失败，本次只读，下次启动将重试。";
+
         if (_settings.Read() is { } settings)
         {
             _gameExe = settings.GameExe;
@@ -315,7 +322,9 @@ public partial class MainWindow
         if (Project?.HasLayoutChanges != true)
         {
             var retained = _bookmarks.Where(m => m.Frame < savedReplay.Count).ToArray();
-            RecordingLibrary.SaveBookmarks(BookmarkCache(savedReplay), retained);
+            if (!_settings.IsReadOnly)
+                RecordingLibrary.SaveBookmarks(BookmarkCache(savedReplay), retained);
+
             RecordingLibrary.SaveBookmarks(branch + ".bookmarks.json", retained);
         }
 

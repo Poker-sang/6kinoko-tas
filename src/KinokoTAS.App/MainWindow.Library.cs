@@ -94,10 +94,10 @@ public partial class MainWindow
         ToolTip.SetTip(GamePathLabel, _gameExe);
     }
 
-    private string BookmarkCache(Replay replay) => Path.Combine(Path.GetDirectoryName(_settings.Path)!, "bookmarks",
+    private string BookmarkCache(Replay replay) => Path.Combine(_settings.DirectoryPath, "bookmarks",
         replay.Sha256.ToUpperInvariant() + ".json");
 
-    private (TasProject Project, string Cache, FrameBookmark[] Bookmarks) LoadDocument(string path)
+    private (TasProject Project, string? Cache, FrameBookmark[] Bookmarks) LoadDocument(string path)
     {
         TasProject project;
         if (Path.GetExtension(path).Equals(".ktas", StringComparison.OrdinalIgnoreCase))
@@ -110,7 +110,7 @@ public partial class MainWindow
         var cache = BookmarkCache(project.Source);
         var marks = project.EmbeddedBookmarks ?? RecordingLibrary.LoadBookmarks(
             File.Exists(cache) ? cache : path + ".bookmarks.json", project.FrameCount);
-        return (project, cache, marks);
+        return (project, _settings.IsReadOnly ? null : cache, marks);
     }
 
     private void PersistBookmarks(string status)
