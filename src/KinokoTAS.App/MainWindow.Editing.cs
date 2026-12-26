@@ -67,9 +67,10 @@ public partial class MainWindow
         var selectedFrame = Math.Clamp(Timeline.SelectedFrame, 0, Project.FrameCount - 1);
         var draft = Project;
         var old = _game;
+        // A stopped engine may leave a failed mailbox. Recovery only needs the last displayed playhead.
         var completed = old.IsRunning
             ? (await old.PauseAsync(CancellationToken.None)).Frame
-            : old.ReadState()?.Completed ?? 1;
+            : Math.Clamp(Timeline.Playhead + 1, 1, draft.Source.Count);
         var recovery = CaptureRecovery(old, completed);
         using var cancel = new CancellationTokenSource();
         _seeking = cancel;

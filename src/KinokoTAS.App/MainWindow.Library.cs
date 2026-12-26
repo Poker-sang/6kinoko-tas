@@ -122,7 +122,7 @@ public partial class MainWindow
 
     public async Task AddBookmarkAsync(string name)
     {
-        if (_game is not null && Project?.HasLayoutChanges != true)
+        if (_game?.IsRunning == true && Project?.HasLayoutChanges != true)
         {
             var paused = await _game.PauseAsync(CancellationToken.None);
             if (paused.Frame < 1)

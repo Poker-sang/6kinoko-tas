@@ -668,6 +668,14 @@ internal static class Program
                 TasProject.Load(Path.Combine(isolatedFolder, "exported.ktas")).EmbeddedRecording!.Initial.ContainsKey(
                     "marisaA.dat"), "draft keeps its original initial save when the path is replaced");
             portableWindow.Hide();
+            WaitForUi(editingSession.SeekAsync(12));
+            window.RefreshGameView();
+            WaitForUi(editingSession.StopAsync());
+            var stoppedBridge = Path.Combine(Path.GetDirectoryName(editingSession.BranchPath)!, "bridge");
+            File.WriteAllText(Path.Combine(stoppedBridge, "error.txt"), "previous playback failed");
+            WaitForUi(window.AddBookmarkAsync("退出后重点"));
+            Check(markList.SelectedItem is FrameBookmark { Frame: 7, Name: "退出后重点" },
+                "a stopped playback marks the selected frame without pausing the exited process");
             var pendingApply = window.Project;
             window.FindControl<Control>("ApplyEditsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(WaitUntil(() => !ReferenceEquals(window.Project, pendingApply), 20_000) &&
@@ -720,8 +728,8 @@ internal static class Program
 
             File.Move(retainedPath, recoveryPath, true);
             WaitForUi(window.RestoreOverwriteAsync());
-            Check(window.Project.Source.Held(0, 4) == 1 && window.Project.EditCount == 1,
-                "restore recovers original and retained draft");
+            Check(window.Project.Source.Held(0, 4) == 1 && window.Project.EditCount == 1 && timeline.Playhead == 12,
+                "restore recovers the original, draft and last playhead despite a stale playback error");
             window.Project.Undo();
             window.Project.SetRange(1, 1, 4, false);
             timeline.SelectedFrame = 1;
