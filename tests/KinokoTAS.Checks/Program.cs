@@ -1055,7 +1055,7 @@ internal static class Program
             var marked = (FrameBookmark) window.FindControl<ListBox>("BookmarkList")!.SelectedItem!;
             WaitForUi(externalSession.StepAsync(new bool[19], CancellationToken.None));
             WaitForUi(window.ReturnSelectedBookmarkAsync());
-            Check(jumpFrame.Value == marked.Frame,
+            Check(window.FindControl<NumericUpDown>("JumpFrame")!.Value == marked.Frame,
                 "live bookmark return saves then reopens at selected frame");
             Check(Replay.Load(externalSession.LastRecoveryPath!).Count > marked.Frame + 1,
                 "return preserves input after bookmarked frame in original branch");
