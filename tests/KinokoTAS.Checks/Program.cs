@@ -1443,19 +1443,19 @@ internal static class Program
             Environment.SetEnvironmentVariable("FFREPORT", "file=encoder-fail.mp4");
             await VideoExporter.ExportAsync(Session("failed-video-session"), exe, failed, 0, 1);
         }
-        catch (IOException)
+        catch (IOException ex)
         {
-            rejected = true;
+            rejected = ex.Message.Contains('9') && ex.Message.Contains("injected");
         }
         finally
         {
             Environment.SetEnvironmentVariable("FFREPORT", report);
         }
 
-        Check(
-            rejected && File.ReadAllText(failed) == "keep" && File
-                .ReadAllText(Path.Combine(output, "failed-video-session", "ffmpeg.log")).Contains("injected"),
-            "encoder ignores inherited report paths and preserves destination and diagnostic on failure");
+        var log = File.ReadAllText(Path.Combine(output, "failed-video-session", "ffmpeg.log"));
+        Check(rejected && log.Contains("injected") && File.ReadAllText(failed) == "keep" &&
+              Directory.EnumerateFiles(output, ".encoder-fail-*.partial.mp4").Any(),
+            "encoder failure ignores FFREPORT, shows the exit code and preserves the video, partial and log");
 
         await using var blocked = Session("blocked-video-log");
         Directory.CreateDirectory(Path.Combine(blocked.SessionDirectory, "ffmpeg.log"));

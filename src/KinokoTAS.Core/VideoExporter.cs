@@ -70,7 +70,11 @@ public static class VideoExporter
 
             File.WriteAllLines(Path.Combine(session.SessionDirectory, "ffmpeg-arguments.txt"), start.ArgumentList);
             using var process = Process.Start(start) ?? throw new IOException("FFmpeg 启动失败。");
-            var errors = process.StandardError.ReadToEndAsync();
+            using var input = process.StandardInput;
+            using var stderr = process.StandardError;
+            var readErrors = stderr.ReadToEndAsync();
+            IOException? pipeError = null;
+            string diagnostics;
             try
             {
                 for (var frame = first; frame <= last; frame++)
@@ -82,30 +86,37 @@ public static class VideoExporter
                     if (preview.Width != width || preview.Height != height)
                         throw new InvalidDataException("导出期间画面尺寸变化。");
 
-                    await process.StandardInput.BaseStream.WriteAsync(preview.Pixels, ct);
+                    await input.BaseStream.WriteAsync(preview.Pixels, ct).ConfigureAwait(false);
                     progress?.Report(new(frame - first + 1, last - first + 1, frame, "编码画面"));
                 }
 
-                process.StandardInput.Close();
-                await process.WaitForExitAsync(ct);
-                if (process.ExitCode != 0)
-                    throw new IOException("FFmpeg 编码失败：" + await errors);
-
-                if (!File.Exists(temporary) || new FileInfo(temporary).Length == 0)
-                    throw new IOException("FFmpeg 未生成视频。");
-
-                result = new(output, last - first + 1, width, height);
+                input.Close();
+                await process.WaitForExitAsync(ct).ConfigureAwait(false);
+            }
+            catch (IOException ex) when (process.HasExited && process.ExitCode is not 0)
+            {
+                // An early encoder exit can break the pipe before we reach WaitForExitAsync.
+                pipeError = ex;
             }
             finally
             {
                 if (!process.HasExited)
                 {
                     process.Kill(true);
-                    await process.WaitForExitAsync();
+                    await process.WaitForExitAsync().ConfigureAwait(false);
                 }
 
-                File.WriteAllText(Path.Combine(session.SessionDirectory, "ffmpeg.log"), await errors);
+                diagnostics = await readErrors.ConfigureAwait(false);
+                File.WriteAllText(Path.Combine(session.SessionDirectory, "ffmpeg.log"), diagnostics);
             }
+
+            if (process.ExitCode is not 0)
+                throw new IOException($"FFmpeg 编码失败（退出码 {process.ExitCode}）：{diagnostics}", pipeError);
+
+            if (!File.Exists(temporary) || new FileInfo(temporary).Length == 0)
+                throw new IOException("FFmpeg 未生成视频。");
+
+            result = new(output, last - first + 1, width, height);
         }
 
         // Keep the original video and the partial output until all diagnostics and cleanup succeed.
