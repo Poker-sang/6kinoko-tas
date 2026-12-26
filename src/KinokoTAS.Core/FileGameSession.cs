@@ -773,6 +773,11 @@ public sealed class FileGameSession : IGameSession
         var paused = await PauseAsync(ct);
         ct.ThrowIfCancellationRequested();
         RequireFrameCapacity(paused.Frame);
+        // Taking over is irreversible in the engine. Keep the previous playback restorable.
+        VerifyPlaybackSource();
+        VerifyInitialFiles(InitialFiles(Path.Combine(_root, "initial")));
+        ct.ThrowIfCancellationRequested();
+
         // Once takeover begins, wait for the live boundary so capture uses the correct branch.
         Input(0);
         var boundary = await SendAsync("takeover", 0, state =>

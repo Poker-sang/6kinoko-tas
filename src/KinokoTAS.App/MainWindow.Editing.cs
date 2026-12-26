@@ -15,7 +15,14 @@ public partial class MainWindow
 
     private bool HasEmptySourceEdits => Project is { Source.Count: 0, InvalidFrom: not null };
 
-    private sealed record Recovery(string Path, int Frame, FrameBookmark[] Marks, TasProject? Draft);
+    private sealed record Recovery(string Path, int Frame, FrameBookmark[] Marks, TasProject? Draft)
+    {
+        public void VerifySource(string hash)
+        {
+            if (Draft is not null && Draft.Source.Sha256 != hash)
+                throw new InvalidDataException("恢复副本已更改，与保留的草稿来源不一致。");
+        }
+    }
 
     private readonly Stack<Recovery> _recoveries = [];
     private string? _operationProgress;
@@ -90,6 +97,8 @@ public partial class MainWindow
             {
                 await next.SeekAsync(selectedFrame, cancel.Token);
                 applied = new TasProject(next.ReadPlaybackSource(), "当前录制.krec");
+                // The old source can change during simulation or verification.
+                recovery.VerifySource(FileGameSession.HashFile(recovery.Path));
             }
             catch
             {
@@ -131,9 +140,7 @@ public partial class MainWindow
         try
         {
             var replay = restored.ReadPlaybackSource();
-            if (saved.Draft is not null && !saved.Draft.Source.Bytes.Span.SequenceEqual(replay.Bytes.Span))
-                throw new InvalidDataException("恢复副本已更改，与保留的草稿来源不一致。");
-
+            saved.VerifySource(replay.Sha256);
             var project = saved.Draft ?? new TasProject(replay, "当前录制.krec");
             restored.Progress += Report;
             await restored.StartAsync(cancel.Token);

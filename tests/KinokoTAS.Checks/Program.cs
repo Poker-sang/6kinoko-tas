@@ -1743,6 +1743,18 @@ internal static class Program
         editSession.Progress += ReplaceSourceAtPause;
         try
         {
+            await editSession.TakeoverAsync();
+            throw new Exception("takeover accepted a replaced recovery source");
+        }
+        catch (InvalidDataException)
+        {
+            Check(!editSession.IsLive && editSession.ReadState()?.Phase == "paused",
+                "a source replaced at pause leaves playback intact before takeover");
+        }
+
+        File.Copy(replay, editSession.PlaybackSource!, true);
+        try
+        {
             await using var unexpected = await editSession.ResimulateAsync(edited);
             throw new Exception("resimulation used a source replaced during pause");
         }
