@@ -194,18 +194,38 @@ public partial class MainWindow
         }
     }
 
+    private static string ResolveLinks(FileSystemInfo entry)
+    {
+        // The destination may not exist yet, and a junction can be several directories above it.
+        for (FileSystemInfo? current = entry; current is not null; current = Directory.GetParent(current.FullName))
+        {
+            if (current.LinkTarget is null || current.ResolveLinkTarget(true) is not { } target)
+                continue;
+
+            return current == entry ? target.FullName
+                : Path.Combine(target.FullName, Path.GetRelativePath(current.FullName, entry.FullName));
+        }
+
+        return entry.FullName;
+    }
+
     private string RecordingOutputPath(string path, bool exportingSource = false)
     {
         var output = Path.GetFullPath(path);
+        var target = ResolveLinks(new FileInfo(output));
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (exportingSource && (output.Equals(_openedPath, comparison) || output.Equals(_timelineSource, comparison) ||
-                                output.Equals(RecordingSavePath, comparison)))
+        bool Matches(string? other) => other is not null &&
+            (output.Equals(other, comparison) || target.Equals(ResolveLinks(new FileInfo(other)), comparison));
+
+        if (exportingSource && (Matches(_openedPath) || Matches(_timelineSource) || Matches(RecordingSavePath)))
             throw new IOException("请使用不同路径，原始文件保持只读。");
 
-        if (_game is not null && output.StartsWith(_game.SessionDirectory + Path.DirectorySeparatorChar, comparison))
+        if (_game?.SessionDirectory is { } session &&
+            (output.StartsWith(session + Path.DirectorySeparatorChar, comparison) ||
+             target.StartsWith(ResolveLinks(new DirectoryInfo(session)) + Path.DirectorySeparatorChar, comparison)))
             throw new IOException("请选择会话目录外的保存位置。");
 
-        if (_recoveries.Any(recovery => output.Equals(recovery.Path, comparison)))
+        if (_recoveries.Any(recovery => Matches(recovery.Path)))
             throw new IOException("该文件仍用于恢复之前的录制，请选择其他位置。");
 
         return output;
