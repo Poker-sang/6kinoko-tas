@@ -25,7 +25,11 @@ internal static class WorkspaceChecks
         check(File.ReadAllText(Path.Combine(workspace.FindInitialDirectory(draft)!, "marisaA.dat")) == "original",
             "workspace resolves self-contained draft without folder picker");
 
-        await using (var playback = workspace.CreatePlaybackSession(engine, new(replay, "source.krec"), first, true))
+        var snapshot = RecordingPackage.Load(packed);
+        var opened = new TasProject(snapshot, "source.krec");
+        File.WriteAllText(Path.Combine(second, "marisaA.dat"), "replaced");
+        check(PlaybackRejected(second, opened), "workspace rejects an altered unpacked save before playback");
+        await using (var playback = workspace.CreatePlaybackSession(engine, opened, first, true))
             check(playback.ExternalWindow && Replay.Load(playback.PlaybackSource!).Bytes.Span.SequenceEqual(replay.Bytes.Span),
                 "workspace prepares exact playback input and external window mode");
 
@@ -52,11 +56,11 @@ internal static class WorkspaceChecks
         File.WriteAllText(Path.Combine(saves, "extra.dat"), "unlisted");
         check(PlaybackRejected(saves), "workspace rejects an unlisted initial save added after verification");
 
-        bool PlaybackRejected(string directory)
+        bool PlaybackRejected(string directory, TasProject? project = null)
         {
             try
             {
-                _ = workspace.CreatePlaybackSession(engine, new(replay, "source.krec"), directory, false);
+                _ = workspace.CreatePlaybackSession(engine, project ?? new(replay, "source.krec"), directory, false);
                 return false;
             }
             catch (InvalidDataException)
@@ -65,7 +69,6 @@ internal static class WorkspaceChecks
             }
         }
 
-        var snapshot = RecordingPackage.Load(packed);
         var moved = packed + ".moved";
         File.Move(packed, moved);
         var video = await workspace.ExportVideoAsync(packed, engine, Path.Combine(output, "workspace-video.mp4"),

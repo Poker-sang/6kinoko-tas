@@ -69,7 +69,8 @@ public sealed class RecordingWorkspace(string rootDirectory)
     {
         var session = new FileGameSession(executable, NewSessionDirectory(), project.Source, initial, externalWindow);
         // Check the snapshot the child will actually use, after any confirmation dialog.
-        VerifyInitial(initial, project.Source, executable, () => session.InitialSnapshot);
+        VerifyInitial(initial, project.Source, executable, () => session.InitialSnapshot,
+            project.EmbeddedRecording?.InitialSnapshot());
         return session;
     }
 
@@ -149,6 +150,7 @@ public sealed class RecordingWorkspace(string rootDirectory)
         token.ThrowIfCancellationRequested();
         var session = new FileGameSession(executable, Path.Combine(root, "session"), package.Replay, initial,
             externalWindow: false, silent: true);
+        VerifyInitial(initial, package.Replay, executable, () => session.InitialSnapshot, package.InitialSnapshot());
         return await VideoExporter.ExportAsync(session, encoder, output, first, last, progress, token)
             .ConfigureAwait(false);
     }, token);

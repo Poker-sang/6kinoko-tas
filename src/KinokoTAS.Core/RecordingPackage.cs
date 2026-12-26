@@ -136,11 +136,13 @@ public sealed record RecordingPackage(Replay Replay, FrameBookmark[] Bookmarks, 
         }
 
         // Check the bytes being packaged, even if the session manifest has been moved or replaced.
-        InitialFile[] Snapshot() => saves.OrderBy(file => file.Key, StringComparer.Ordinal)
-            .Select(file => new InitialFile(file.Key, Convert.ToHexStringLower(SHA256.HashData(file.Value)))).ToArray();
-        RecordingWorkspace.VerifyInitial(initial, replay, null, Snapshot, expectedInitial);
-        return new(replay, [.. bookmarks], saves);
+        var package = new RecordingPackage(replay, [.. bookmarks], saves);
+        RecordingWorkspace.VerifyInitial(initial, replay, null, package.InitialSnapshot, expectedInitial);
+        return package;
     }
+
+    internal InitialFile[] InitialSnapshot() => Initial.OrderBy(file => file.Key, StringComparer.Ordinal)
+        .Select(file => new InitialFile(file.Key, Convert.ToHexStringLower(SHA256.HashData(file.Value)))).ToArray();
 
     public void WriteTo(Stream stream)
     {
