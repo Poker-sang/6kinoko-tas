@@ -244,10 +244,26 @@ internal static class Program
             var liveReader = new LiveTimeline();
             liveReader.Read(liveFile, 2);
             Check(liveReader.Masks.Count == 1, "live reader ignores incomplete record");
-            File.WriteAllBytes(liveFile, data[..(Replay.HeaderSize + 2 * Replay.RecordSize)]);
+            var prefix = data[..(Replay.HeaderSize + 3 * Replay.RecordSize)];
+            prefix[^1] ^= 1;
+            File.WriteAllBytes(liveFile, prefix);
             liveReader.Read(liveFile, 2);
             Check(liveReader.Masks.Count == 2 && (liveReader.Masks[1] & (1u << 4)) != 0,
-                "live reader incrementally appends validated input");
+                "live reader incrementally appends only acknowledged input");
+            try
+            {
+                liveReader.Read(liveFile, 3);
+                throw new Exception("corrupt live frame accepted");
+            }
+            catch (InvalidDataException)
+            {
+                var retained = liveReader.Masks.Count;
+                File.WriteAllBytes(liveFile, data);
+                liveReader.Read(liveFile, 3);
+                Check(retained == 2 && liveReader.Masks.Count == 3 && liveReader.Masks[2] == liveReader.Masks[1],
+                    "live reader retries a damaged tail after the writer finishes it");
+            }
+
             var fakeExe = ProtocolCheck(output, replayPath).GetAwaiter().GetResult();
             WorkspaceChecks.RunAsync(replay, fakeExe, output, Check).GetAwaiter().GetResult();
             VideoChecks(fakeExe, output, replayPath).GetAwaiter().GetResult();

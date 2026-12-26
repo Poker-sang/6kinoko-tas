@@ -25,19 +25,26 @@ public sealed class LiveTimeline
             return;
 
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        if (stream.Length < Replay.HeaderSize)
+        var length = stream.Length;
+        if (length < Replay.HeaderSize)
             return;
 
         Span<byte> header = stackalloc byte[Replay.HeaderSize];
         stream.ReadExactly(header);
         if (!header[..8].SequenceEqual("KINORPL1"u8) || BinaryPrimitives.ReadUInt32LittleEndian(header[8..]) != 1 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(header[12..]) != 19)
+            BinaryPrimitives.ReadUInt32LittleEndian(header[12..]) != Replay.ActionCount)
             throw new InvalidDataException("实时录制格式错误。");
 
+        // Read one complete prefix per refresh. The writer may still be flushing the next record.
+        var records = (length - Replay.HeaderSize) / Replay.RecordSize;
+        var available = Math.Min(records, Math.Min(completed, Replay.MaxFrames));
+        if (available <= _masks.Count)
+            return;
+
+        _ = _masks.EnsureCapacity((int) available);
         stream.Position = Replay.HeaderSize + (long) _masks.Count * Replay.RecordSize;
         Span<byte> record = stackalloc byte[Replay.RecordSize];
-        while (_masks.Count < Math.Min(completed, Replay.MaxFrames) &&
-               stream.Length - stream.Position >= Replay.RecordSize)
+        while (_masks.Count < available)
         {
             stream.ReadExactly(record);
             if (record[0] != 1 || BinaryPrimitives.ReadUInt64LittleEndian(record[1..]) != (ulong) _masks.Count ||
@@ -45,7 +52,7 @@ public sealed class LiveTimeline
                 throw new InvalidDataException("实时录制帧校验失败。");
 
             uint mask = 0;
-            for (var i = 0; i < 19; i++)
+            for (var i = 0; i < Replay.ActionCount; i++)
                 if (BinaryPrimitives.ReadInt32LittleEndian(record[(9 + i * 4)..]) > 0)
                     mask |= 1u << i;
 
