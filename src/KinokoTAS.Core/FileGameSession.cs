@@ -34,6 +34,7 @@ public sealed class FileGameSession : IGameSession
 {
     private readonly string _executable, _root, _identity;
     private string? _playbackHash;
+    private WeakReference<Replay>? _playback;
     private EditPlan? _editPlan;
 
     public double PlaybackSpeed { get; private set; } = 1;
@@ -116,6 +117,7 @@ public sealed class FileGameSession : IGameSession
     {
         PlaybackSource = path;
         _playbackHash = replay.Sha256;
+        _playback = new(replay);
         PlaybackFrames = replay.Count;
     }
 
@@ -794,8 +796,18 @@ public sealed class FileGameSession : IGameSession
 
     public Replay ReadPlaybackSource()
     {
-        var source = LoadRecording(PlaybackSource ?? throw new InvalidOperationException("尚无录制来源。"));
+        var path = PlaybackSource ?? throw new InvalidOperationException("尚无录制来源。");
+        // Reuse the editor's immutable replay without keeping it alive after the project is released.
+        if (_playback?.TryGetTarget(out var existing) == true)
+        {
+            VerifyPlaybackSource();
+            return existing;
+        }
+
+        using var stream = File.OpenRead(path);
+        var source = Replay.ReadRaw(stream);
         VerifyPlaybackSource(source);
+        _playback = new(source);
         return source;
     }
 

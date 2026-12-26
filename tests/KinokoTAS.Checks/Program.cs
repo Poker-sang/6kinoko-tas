@@ -1706,6 +1706,7 @@ internal static class Program
         var branch = await session.StopAsync();
         Check(Replay.Load(branch).Count == 4, "branch finalized before load");
         var playback = session.PlaybackSource!;
+        var retainedPlayback = session.ReadPlaybackSource();
         File.Move(playback, playback + ".retained");
         File.WriteAllBytes(playback, Fixture(4));
         foreach (var operation in new Func<Task>[] { () => session.CaptureRecordingAsync(), () => session.RestartAsync() })
@@ -1721,7 +1722,9 @@ internal static class Program
         }
 
         File.Move(playback + ".retained", playback, true);
-        Check(!session.IsRunning && (await session.CaptureRecordingAsync()).Held(3, 5) == 1,
+        var restoredPlayback = await session.CaptureRecordingAsync();
+        Check(!session.IsRunning && restoredPlayback.Held(3, 5) == 1 &&
+              restoredPlayback.Bytes.Span.SequenceEqual(retainedPlayback.Bytes.Span),
             "capture and restart reject a replaced playback and accept the restored source");
 
         File.WriteAllText(Path.Combine(session.SessionDirectory, "initial", "marisaA.dat"), "changed");

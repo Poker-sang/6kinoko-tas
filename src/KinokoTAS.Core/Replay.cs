@@ -97,9 +97,11 @@ public sealed class Replay
     public static Replay Load(string path)
     {
         using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        if (RecordingPackage.IsPackage(stream))
-            return RecordingPackage.Load(stream).Replay;
+        return RecordingPackage.IsPackage(stream) ? RecordingPackage.Load(stream).Replay : ReadRaw(stream);
+    }
 
+    internal static Replay ReadRaw(FileStream stream)
+    {
         var length = stream.Length;
         if (length > MaxLength)
             throw new InvalidDataException("录制超过大小限制。");
