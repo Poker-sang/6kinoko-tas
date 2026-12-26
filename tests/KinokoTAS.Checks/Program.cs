@@ -739,6 +739,9 @@ internal static class Program
                 "a stopped playback marks the selected frame without pausing the exited process");
             var pendingApply = window.Project;
             window.FindControl<Control>("ApplyEditsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.GetVisualDescendants().OfType<Button>().Single(b => b.Content is "下一帧")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(timeline.SelectedFrame == 7, "a blocked seek cannot move the selection during apply");
             Check(WaitUntil(() => !ReferenceEquals(window.Project, pendingApply), 20_000) &&
                   window.Project.EditCount == 0 && window.Project.Source.Held(0, 4) == 0,
                 "UI adopts verified edited recording");

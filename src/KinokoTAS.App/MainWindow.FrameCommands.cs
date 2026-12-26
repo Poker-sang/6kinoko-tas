@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia.Interactivity;
 
 namespace KinokoTAS.App;
@@ -95,26 +96,21 @@ public partial class MainWindow
 
     private void ReleaseClick(object? s, RoutedEventArgs e) => EditRange(false);
 
-    private async void PreviousClick(object? s, RoutedEventArgs e)
+    private async Task NavigateToFrame(int frame)
     {
+        if (_busy || _gameCommand)
+            return;
+
         FollowLatest.IsChecked = false;
-        SelectFrame(Timeline.SelectedFrame - 1);
+        SelectFrame(frame);
         await SeekGame(Timeline.SelectedFrame);
     }
 
-    private async void NextClick(object? s, RoutedEventArgs e)
-    {
-        FollowLatest.IsChecked = false;
-        SelectFrame(Timeline.SelectedFrame + 1);
-        await SeekGame(Timeline.SelectedFrame);
-    }
+    private async void PreviousClick(object? s, RoutedEventArgs e) => await NavigateToFrame(Timeline.SelectedFrame - 1);
 
-    private async void JumpClick(object? s, RoutedEventArgs e)
-    {
-        FollowLatest.IsChecked = false;
-        SelectFrame((int) (JumpFrame.Value ?? 0));
-        await SeekGame(Timeline.SelectedFrame);
-    }
+    private async void NextClick(object? s, RoutedEventArgs e) => await NavigateToFrame(Timeline.SelectedFrame + 1);
+
+    private async void JumpClick(object? s, RoutedEventArgs e) => await NavigateToFrame((int) (JumpFrame.Value ?? 0));
 
     private void ScrollChanged(object? s, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
