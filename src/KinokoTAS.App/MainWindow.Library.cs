@@ -111,13 +111,23 @@ public partial class MainWindow
         return (project, cache, marks);
     }
 
-    private void PersistBookmarks()
+    private void PersistBookmarks(string status)
     {
         _documentUnsaved = true;
-        if (_bookmarkFile is not null && Project?.HasLayoutChanges != true)
-            RecordingLibrary.SaveBookmarks(_bookmarkFile, _bookmarks);
-
         RefreshEditWorkflow();
+        StatusLabel.Text = status;
+        if (_bookmarkFile is null || Project?.HasLayoutChanges == true)
+            return;
+
+        // The document has already changed. A cache failure must not interrupt saving the recording.
+        try
+        {
+            RecordingLibrary.SaveBookmarks(_bookmarkFile, _bookmarks);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusLabel.Text = "书签缓存写入失败，改动仍在当前文档中，请用 Ctrl+S 保存录制。" + ex.Message;
+        }
     }
 
     public async Task AddBookmarkAsync(string name)
@@ -152,9 +162,8 @@ public partial class MainWindow
         var mark = new FrameBookmark(frame,
             string.IsNullOrWhiteSpace(name) ? $"重点 {_bookmarks.Count + 1}" : name.Trim());
         _bookmarks.Add(mark);
-        PersistBookmarks();
+        PersistBookmarks($"已添加书签：{mark}");
         BookmarkList.SelectedIndex = _bookmarks.Count - 1;
-        StatusLabel.Text = $"已添加书签：{mark}";
     }
 
     private async void AddBookmarkClick(object? s, RoutedEventArgs e) =>
@@ -211,15 +220,8 @@ public partial class MainWindow
         if (index < 0)
             return;
 
-        try
-        {
-            _bookmarks.RemoveAt(index);
-            PersistBookmarks();
-        }
-        catch (Exception ex)
-        {
-            StatusLabel.Text = ex.Message;
-        }
+        _bookmarks.RemoveAt(index);
+        PersistBookmarks($"已删除书签：{mark}");
     }
 
     public async Task RenameBookmarkAsync(FrameBookmark mark)
@@ -233,7 +235,7 @@ public partial class MainWindow
             return;
 
         _bookmarks[index] = mark with { Name = name };
-        PersistBookmarks();
+        PersistBookmarks($"已重命名书签：{_bookmarks[index]}");
         BookmarkList.SelectedIndex = index;
     }
 

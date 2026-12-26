@@ -1008,12 +1008,19 @@ internal static class Program
                     .SequenceEqual(savedPackage.Bookmarks), "packaged bookmarks override stale empty local cache");
             Check(!closingWindow.HasUnsavedChanges, "opening saved package starts clean");
             File.Move(savePath, Path.Combine(output, "before-close-save.krec"));
+            File.Move(staleCache, staleCache + ".previous");
+            Directory.CreateDirectory(staleCache);
             closingWindow.AddBookmarkAt(0, "退出前保存");
+            Check(closingWindow.HasUnsavedChanges && closingWindow.Title!.Contains(" *") &&
+                  closingWindow.FindControl<TextBlock>("StatusLabel")!.Text!.Contains("缓存"),
+                "a blocked bookmark cache leaves the edit visible and available for saving");
             closingWindow.Close();
             ClickDialogButton(closingWindow, "PART_PrimaryButton");
             if (!WaitUntil(() => !closingWindow.IsVisible))
                 throw new TimeoutException("Save on exit did not close the editor");
 
+            Directory.Move(staleCache, staleCache + ".blocked");
+            File.Move(staleCache + ".previous", staleCache);
             var closedPackage = RecordingPackage.Load(savePath);
             Check(closedPackage.Bookmarks.Any(m => m.Name == "退出前保存") &&
                   closedPackage.Initial["marisaA.dat"].SequenceEqual(savedPackage.Initial["marisaA.dat"]),

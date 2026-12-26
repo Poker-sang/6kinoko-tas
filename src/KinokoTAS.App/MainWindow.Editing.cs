@@ -110,9 +110,8 @@ public partial class MainWindow
             await old.DisposeAsync();
             _recoveries.Push(recovery);
             AdoptSession(next, applied);
-            PersistBookmarks();
+            PersistBookmarks("编辑已应用并验证，已返回所选帧；尚未保存到文件，按 Ctrl+S 保存 .krec。");
             SelectFrame(selectedFrame);
-            StatusLabel.Text = "编辑已应用并验证，已返回所选帧；尚未保存到文件，按 Ctrl+S 保存 .krec。";
         }
         finally
         {
@@ -152,9 +151,8 @@ public partial class MainWindow
             foreach (var mark in saved.Marks)
                 _bookmarks.Add(mark);
 
-            PersistBookmarks();
+            PersistBookmarks("已恢复上次覆盖前的录制、位置、书签及输入草稿；被替换的录制仍保留在会话目录。");
             Refresh();
-            StatusLabel.Text = "已恢复上次覆盖前的录制、位置、书签及输入草稿；被替换的录制仍保留在会话目录。";
         }
         catch when (!ReferenceEquals(_game, restored))
         {
