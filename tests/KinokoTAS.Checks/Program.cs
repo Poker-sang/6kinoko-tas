@@ -301,6 +301,18 @@ internal static class Program
                 "saved bundle includes initial saves");
             Check(RecordingLibrary.LoadBookmarks(bundle + ".bookmarks.json", replay.Count).SequenceEqual(marks),
                 "named bookmarks survive bundle save and reload");
+            var missingMarks = Path.Combine(output, "missing-bookmarks.json");
+            try
+            {
+                RecordingLibrary.LoadRequiredBookmarks(missingMarks, replay.Count);
+                throw new Exception("missing recovery bookmarks accepted");
+            }
+            catch (FileNotFoundException)
+            {
+                Check(RecordingLibrary.LoadBookmarks(missingMarks, replay.Count).Length == 0,
+                    "only optional legacy bookmarks can be absent");
+            }
+
             var packed = Path.Combine(output, "single.krec");
             RecordingPackage.Save(packed, replay, Path.Combine(output, "initial"), marks);
             var package = RecordingPackage.Load(packed);

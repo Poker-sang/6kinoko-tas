@@ -23,7 +23,7 @@ if (File.Exists(output) || Directory.Exists(output))
 var replay = Replay.Load(source);
 var marks = Path.GetExtension(args[3]).Equals(".krec", StringComparison.OrdinalIgnoreCase)
     ? RecordingPackage.Load(args[3]).Bookmarks
-    : RecordingLibrary.LoadBookmarks(args[3], replay.Count);
+    : RecordingLibrary.LoadRequiredBookmarks(args[3], replay.Count);
 var package = RecordingPackage.Capture(replay, args[2], marks);
 // A different file may have appeared while reading and compressing the recording.
 AtomicFile.Write(output, package.WriteTo, overwrite: false);

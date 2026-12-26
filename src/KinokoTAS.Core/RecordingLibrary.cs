@@ -13,13 +13,13 @@ public sealed record FrameBookmark(int Frame, string Name)
 
 public static class RecordingLibrary
 {
-    public static FrameBookmark[] LoadBookmarks(string path, int maxFrames)
-    {
-        if (!File.Exists(path))
-            return [];
+    public static FrameBookmark[] LoadBookmarks(string path, int maxFrames) =>
+        File.Exists(path) ? LoadRequiredBookmarks(path, maxFrames) : [];
 
-        var marks =
-            JsonSerializer.Deserialize(File.ReadAllText(path), RecordingJsonContext.Default.FrameBookmarkArray) ?? [];
+    public static FrameBookmark[] LoadRequiredBookmarks(string path, int maxFrames)
+    {
+        var marks = JsonSerializer.Deserialize(File.ReadAllText(path), RecordingJsonContext.Default.FrameBookmarkArray)
+                    ?? throw new InvalidDataException("书签文件应为数组。");
         if (marks.Any(m => m is null || m.Frame < 0 || m.Frame >= maxFrames || string.IsNullOrWhiteSpace(m.Name)))
             throw new InvalidDataException("书签包含无效帧号或名称。");
 
