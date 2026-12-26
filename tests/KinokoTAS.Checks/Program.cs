@@ -417,29 +417,41 @@ internal static class Program
             Dispatcher.UIThread.RunJobs();
             Check(window.Project?.Source.Count == 180, "UI loads source");
             var timeline = window.FindControl<TimelineControl>("Timeline")!;
-            var point = timeline.TranslatePoint(
-                new Point(TimelineControl.FrameWidth + 5,
-                    TimelineControl.HeaderHeight + 4 * TimelineControl.RowHeight + 5), window)!.Value;
+
+            Point CellPoint(int frame, int action) => timeline.TranslatePoint(
+                new Point(TimelineControl.FrameWidth + frame * TimelineControl.CellWidth + 5,
+                    TimelineControl.HeaderHeight + action * TimelineControl.RowHeight + 5), window)!.Value;
+
+            void PressUndo()
+            {
+                window.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+                window.KeyRelease(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+            }
+
+            var point = CellPoint(0, 4);
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
             Check(window.Project!.IsEdited(0, 4) && !window.Project.Down(0, 4), "timeline click edits selected action");
-            var paintStart =
-                timeline.TranslatePoint(
-                    new Point(TimelineControl.FrameWidth + 2 * TimelineControl.CellWidth + 5,
-                        TimelineControl.HeaderHeight + 5 * TimelineControl.RowHeight + 5), window)!.Value;
-            var paintEnd =
-                timeline.TranslatePoint(
-                    new Point(TimelineControl.FrameWidth + 6 * TimelineControl.CellWidth + 5,
-                        TimelineControl.HeaderHeight + 5 * TimelineControl.RowHeight + 5), window)!.Value;
+            var paintStart = CellPoint(2, 5);
+            var paintEnd = CellPoint(6, 5);
+            _ = window.FindControl<TextBox>("BookmarkName")!.Focus();
             window.MouseDown(paintStart, MouseButton.Left);
             window.MouseMove(paintEnd, RawInputModifiers.LeftMouseButton);
             window.MouseUp(paintEnd, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
             Check(window.Project.Down(2, 5) && window.Project.Down(6, 5), "pointer drag paints every crossed frame");
-            window.Project.Undo();
+            PressUndo();
             Check(!window.Project.Down(2, 5) && !window.Project.Down(6, 5) && window.Project.EditCount == 1,
-                "one undo reverses the complete pointer stroke");
+                "timeline drag takes focus from the text field and Ctrl+Z reverses the whole stroke");
+            window.MouseDown(paintStart, MouseButton.Left);
+            window.MouseMove(paintEnd, RawInputModifiers.LeftMouseButton);
+            WaitForUi(window.PauseOnDeactivateAsync());
+            window.MouseMove(point, RawInputModifiers.None);
+            Check(window.Project.CanUndo && !window.Project.Down(1, 5) && window.Project.Down(6, 5),
+                "losing activation finishes the stroke before a buttonless move");
+            window.MouseUp(point, MouseButton.Left);
+            window.Project.Undo();
             var uiSession = new FileGameSession(fakeExe, Path.Combine(output, "ui-session"), replayPath,
                 Path.Combine(output, "initial"), new string('a', 64));
             var connect = window.AttachGameSessionAsync(uiSession);
@@ -814,12 +826,10 @@ internal static class Program
             var beforeCoverBookmarks = File.ReadAllBytes(beforeCoverCache);
             window.Project.SetRange(0, 0, 4, false);
             window.FindControl<TextBox>("BookmarkName")!.Focus();
-            window.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
-            window.KeyRelease(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+            PressUndo();
             Check(window.Project.CanUndo, "text field undo stays local to the text field");
             window.FindControl<Border>("GamePanel")!.Focus();
-            window.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
-            window.KeyRelease(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+            PressUndo();
             Check(!window.HasUnsavedChanges && !window.Title!.Contains(" *") && window.Project.CanRedo,
                 "Ctrl+Z in preview clears the title star when undo returns to the saved input");
             var coveredFrame = timeline.Playhead;

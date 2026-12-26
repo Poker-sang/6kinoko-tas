@@ -45,20 +45,18 @@ public sealed class TimelineControl : Control
 
     public event Action? PaintCompleted;
 
-    private int _paintFrame = -1, _paintAction = -1;
+    private int _paintFrame, _paintAction;
     private IPointer? _paintingPointer;
 
     public void FinishPainting()
     {
-        if (_paintFrame < 0)
+        if (_paintingPointer is not { } pointer)
             return;
 
-        _paintFrame = -1;
-        _paintAction = -1;
-        var pointer = _paintingPointer;
         _paintingPointer = null;
         PaintCompleted?.Invoke();
-        pointer?.Capture(null);
+        if (pointer.Captured == this)
+            pointer.Capture(null);
     }
 
     private static readonly Typeface _Font = new("Segoe UI");
@@ -140,6 +138,9 @@ public sealed class TimelineControl : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (_paintingPointer is not null)
+            return;
+
         var buttons = e.GetCurrentPoint(this).Properties;
         if (buttons.IsRightButtonPressed)
         {
@@ -192,7 +193,10 @@ public sealed class TimelineControl : Control
         var frame = FirstFrame +
                     (int) ((Math.Clamp(point.X, FrameWidth, Math.Max(FrameWidth, Bounds.Width - 1)) - FrameWidth) /
                            CellWidth);
-        if (_paintFrame >= 0 && FrameCount > 0)
+        if (_paintingPointer == e.Pointer && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            FinishPainting();
+
+        if (_paintingPointer == e.Pointer && FrameCount > 0)
         {
             frame = Math.Clamp(frame, 0, FrameCount - 1);
             PaintRange?.Invoke(Math.Min(_paintFrame, frame), Math.Max(_paintFrame, frame), _paintAction);
@@ -215,13 +219,15 @@ public sealed class TimelineControl : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        FinishPainting();
+        if (_paintingPointer == e.Pointer)
+            FinishPainting();
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        FinishPainting();
+        if (_paintingPointer == e.Pointer)
+            FinishPainting();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

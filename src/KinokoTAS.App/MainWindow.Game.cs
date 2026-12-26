@@ -73,6 +73,7 @@ public partial class MainWindow
 
     public async Task PauseOnDeactivateAsync()
     {
+        Timeline.FinishPainting();
         ReleaseGameInput();
         if (_game is not { ExternalWindow: false, IsRunning: true } active)
             return;

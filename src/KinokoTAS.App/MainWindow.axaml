@@ -328,7 +328,8 @@
                                 x:Name="Timeline"
                                 Height="346"
                                 HorizontalAlignment="Stretch"
-                                VerticalAlignment="Top" />
+                                VerticalAlignment="Top"
+                                Focusable="True" />
                         </ScrollViewer>
                         <ScrollBar
                             x:Name="FrameScroll"
