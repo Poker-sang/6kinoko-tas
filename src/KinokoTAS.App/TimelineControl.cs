@@ -17,7 +17,15 @@ public sealed class TimelineControl : Control
 {
     public const double RowHeight = 17, HeaderHeight = 23, FrameWidth = 76, CellWidth = 12;
 
-    public TasProject? Project { get; set; }
+    public TasProject? Project
+    {
+        get;
+        set
+        {
+            ContextMenu?.Close();
+            field = value;
+        }
+    }
 
     public IReadOnlyList<uint>? LiveMasks { get; set; }
 
@@ -143,10 +151,7 @@ public sealed class TimelineControl : Control
 
         var buttons = e.GetCurrentPoint(this).Properties;
         if (buttons.IsRightButtonPressed)
-        {
             ContextMenu?.Close();
-            ContextMenu = null;
-        }
 
         if (buttons is { IsLeftButtonPressed: false, IsRightButtonPressed: false })
             return;
@@ -165,8 +170,15 @@ public sealed class TimelineControl : Control
             CellClicked?.Invoke(f, -1);
             var add = new MenuItem { Header = $"在第 {f} 帧添加标记" };
             add.Click += (_, _) => BookmarkRequested?.Invoke(f);
-            ContextMenu = new ContextMenu { ItemsSource = new[] { add } };
-            ContextMenu.Open(this);
+            var menu = new ContextMenu { ItemsSource = new[] { add } };
+            // This menu belongs to one pointer hit. The keyboard must not reopen it for another frame.
+            menu.Closed += (_, _) =>
+            {
+                if (ContextMenu == menu)
+                    ContextMenu = null;
+            };
+            ContextMenu = menu;
+            menu.Open(this);
         }
         else
         {

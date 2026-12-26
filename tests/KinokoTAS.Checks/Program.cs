@@ -1107,11 +1107,19 @@ internal static class Program
                   cleanWindow.RecordingSavePath == savePath && switching.IsRunning &&
                   cleanWindow.FindControl<Image>("GameImage")!.Source is not null,
                 "invalid legacy bookmarks leave the active playback, project and save destination intact");
+            var switchingTimeline = cleanWindow.FindControl<TimelineControl>("Timeline")!;
+            var header = switchingTimeline.TranslatePoint(
+                new Point(TimelineControl.FrameWidth + 5, 5), cleanWindow)!.Value;
+            cleanWindow.MouseDown(header, MouseButton.Right);
+            cleanWindow.MouseUp(header, MouseButton.Right);
+            if (switchingTimeline.ContextMenu is not { IsOpen: true } frameMenu)
+                throw new Exception("timeline bookmark menu did not open");
+
             WaitForUi(cleanWindow.OpenPathAsync(packed));
             Check(!switching.IsRunning && cleanWindow.RecordingSavePath == packed &&
                   cleanWindow.FindControl<Image>("GameImage")!.Source is null &&
-                  cleanWindow.FindControl<TimelineControl>("Timeline")!.Playhead == -1,
-                "opening another document clears the previous session preview and playhead");
+                  switchingTimeline.Playhead == -1 && !frameMenu.IsOpen && switchingTimeline.ContextMenu is null,
+                "opening another document clears the previous preview, playhead and frame menu");
             WaitForUi(cleanWindow.OpenPathAsync(emptyPath));
             Check(!cleanWindow.HasUnsavedChanges && cleanWindow.RecordingSavePath is null &&
                   !cleanWindow.FindControl<Control>("OpenSavedButton")!.IsEnabled &&
