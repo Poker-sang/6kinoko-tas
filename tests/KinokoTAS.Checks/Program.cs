@@ -218,6 +218,21 @@ internal static class Program
             }
 
             Check(File.ReadAllText(atomic) == "keep", "failed save preserves old file");
+            var recoveryOutput = Path.Combine(output, "recovered.krec");
+            try
+            {
+                AtomicFile.Write(recoveryOutput, stream =>
+                {
+                    stream.Write(data);
+                    File.WriteAllText(recoveryOutput, "other");
+                }, overwrite: false);
+                throw new Exception("recovery replaced an existing recording");
+            }
+            catch (IOException)
+            {
+                Check(File.ReadAllText(recoveryOutput) == "other", "recovery preserves a file created during the write");
+            }
+
             if (args.Length > 1)
             {
                 var real = Replay.Load(args[1]);

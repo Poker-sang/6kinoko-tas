@@ -428,7 +428,9 @@ public sealed class TasProject
 
 public static class AtomicFile
 {
-    public static void Write(string path, Action<Stream> write)
+    public static void Write(string path, Action<Stream> write) => Write(path, write, overwrite: true);
+
+    public static void Write(string path, Action<Stream> write, bool overwrite)
     {
         path = Path.GetFullPath(path);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -440,7 +442,7 @@ public static class AtomicFile
                 stream.Flush(true);
             }
 
-            File.Move(temp, path, true);
+            File.Move(temp, path, overwrite);
         }
         finally
         {

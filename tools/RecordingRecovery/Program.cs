@@ -24,7 +24,9 @@ var replay = Replay.Load(source);
 var marks = Path.GetExtension(args[3]).Equals(".krec", StringComparison.OrdinalIgnoreCase)
     ? RecordingPackage.Load(args[3]).Bookmarks
     : RecordingLibrary.LoadBookmarks(args[3], replay.Count);
-RecordingPackage.Save(output, replay, args[2], marks);
+var package = RecordingPackage.Capture(replay, args[2], marks);
+// A different file may have appeared while reading and compressing the recording.
+AtomicFile.Write(output, package.WriteTo, overwrite: false);
 var verified = RecordingPackage.Load(output);
 if (!verified.Replay.Bytes.Span.SequenceEqual(replay.Bytes.Span) || !verified.Bookmarks.SequenceEqual(marks))
     throw new InvalidDataException("Recovered replay or bookmarks differ from source.");
