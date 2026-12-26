@@ -1079,6 +1079,12 @@ internal static class Program
             var cleanWindow = CreateWindow();
             cleanWindow.Show();
             WaitForUi(cleanWindow.OpenPathAsync(savePath));
+            var existingMark = cleanWindow.FindControl<ListBox>("BookmarkList")!.Items.OfType<FrameBookmark>().First();
+            var unchanged = cleanWindow.RenameBookmarkAsync(existingMark);
+            ClickDialogButton(cleanWindow, "PART_PrimaryButton");
+            WaitForUi(unchanged);
+            Check(!cleanWindow.HasUnsavedChanges && File.ReadAllText(staleCache) == "[]",
+                "confirming the same bookmark name leaves the document clean and cache untouched");
             cleanWindow.AddBookmarkAt(0, "预览焦点保存");
             cleanWindow.FindControl<Border>("GamePanel")!.Focus();
             cleanWindow.KeyPress(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);

@@ -231,7 +231,7 @@ public partial class MainWindow
 
         var name = await PromptNameAsync("重命名重点", mark.Name);
         var index = BookmarkIndex(mark);
-        if (name is null || index < 0)
+        if (name is null || name == mark.Name || index < 0)
             return;
 
         _bookmarks[index] = mark with { Name = name };
