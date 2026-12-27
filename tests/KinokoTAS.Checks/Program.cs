@@ -1030,8 +1030,23 @@ internal static class Program
             File.Move(engineError, engineError + ".retained");
             var staleState = Path.Combine(Path.GetDirectoryName(engineError)!, "state.txt");
             var savedState = File.ReadAllText(staleState);
-            WaitForUi(fresh.StepAsync(new bool[Replay.ActionCount], CancellationToken.None));
+            var stepActions = new bool[Replay.ActionCount];
+            stepActions[4] = true;
+            void ReleaseOnPause(SessionState state)
+            {
+                if (state.Completed != 1)
+                    return;
+
+                fresh.Input(0);
+                fresh.RefreshInput(1u << 4);
+            }
+
+            fresh.Progress += ReleaseOnPause;
+            WaitForUi(fresh.StepAsync(stepActions, CancellationToken.None));
+            fresh.Progress -= ReleaseOnPause;
             WaitForUi(fresh.StopAsync());
+            Check(Replay.Load(fresh.BranchPath).Held(1, 4) == 0,
+                "explicit input release overrides the pending step and survives the next refresh");
             File.WriteAllText(staleState, savedState);
             Check(window.HasUnsavedChanges, "finished branch can contain more frames than the last progress report");
             var freshManifest = Path.Combine(fresh.SessionDirectory, "session.json");

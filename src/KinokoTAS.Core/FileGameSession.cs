@@ -579,6 +579,7 @@ public sealed class FileGameSession : IGameSession
         CancellationToken ct)
     {
         var watch = Stopwatch.StartNew();
+        Exception? inputError = null;
         while (watch.Elapsed < timeout)
         {
             ct.ThrowIfCancellationRequested();
@@ -590,11 +591,26 @@ public sealed class FileGameSession : IGameSession
                 Progress?.Invoke(state);
 
             if (state is not null && predicate(state))
+            {
+                if (inputError is not null && _lastInput is null)
+                    throw new IOException("单步输入未能更新，请检查录制。", inputError);
+
                 return state;
+            }
 
             RequireRunning();
             if (_stepInput is { } mask)
-                RefreshInput(mask);
+            {
+                // The command is already published. Keep waiting for its acknowledgement while retrying input.
+                try
+                {
+                    RefreshInput(mask);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    inputError = ex;
+                }
+            }
 
             await Task.Delay(10, ct);
         }
@@ -663,6 +679,8 @@ public sealed class FileGameSession : IGameSession
             if (!IsLive && paused.Frame >= PlaybackFrames)
                 throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
 
+            ct.ThrowIfCancellationRequested();
+            RefreshInput(mask);
             var target = paused.Frame + 1;
             return State(await SendAsync("target", target,
                 state => state.Completed >= target && state.Paused, ct), _identity);
