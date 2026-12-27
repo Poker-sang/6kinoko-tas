@@ -16,6 +16,8 @@ namespace KinokoTAS.App;
 public partial class MainWindow
 {
     private readonly ObservableCollection<FrameBookmark> _bookmarks = [];
+    private FrameBookmark[] _savedBookmarks = [];
+    private bool? _bookmarksChanged;
     private string? _bookmarkFile;
 
     public string? RecordingSavePath
@@ -34,7 +36,11 @@ public partial class MainWindow
     {
         BookmarkList.ItemsSource = _bookmarks;
         Timeline.Bookmarks = _bookmarks;
-        _bookmarks.CollectionChanged += (_, _) => Timeline.InvalidateVisual();
+        _bookmarks.CollectionChanged += (_, _) =>
+        {
+            _bookmarksChanged = null;
+            Timeline.InvalidateVisual();
+        };
         FrameScroll.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, _) =>
         {
             if (!_followScroll)
@@ -114,9 +120,17 @@ public partial class MainWindow
         return (project, _settings.IsReadOnly ? null : cache, marks);
     }
 
+    private void RememberSavedBookmarks(FrameBookmark[] bookmarks)
+    {
+        _savedBookmarks = bookmarks;
+        _bookmarksChanged = null;
+    }
+
+    // The game timer reads the dirty state too. Compare only when the collection has changed.
+    private bool HasBookmarkChanges => _bookmarksChanged ??= !_bookmarks.SequenceEqual(_savedBookmarks);
+
     private void PersistBookmarks(string status)
     {
-        _documentUnsaved = true;
         RefreshEditWorkflow();
         StatusLabel.Text = status;
         if (_bookmarkFile is not null && Project?.HasLayoutChanges != true)

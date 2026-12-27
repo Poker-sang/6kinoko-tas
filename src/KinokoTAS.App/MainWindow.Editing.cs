@@ -39,6 +39,7 @@ public partial class MainWindow
 
     private void AdoptSession(FileGameSession session, TasProject project)
     {
+        _documentUnsaved = true;
         _game = session;
         _liveTimeline = new();
         _preview.Reset();

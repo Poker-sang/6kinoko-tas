@@ -45,7 +45,7 @@ public partial class MainWindow
     {
         get
         {
-            if (Project?.InvalidFrom is not null || _documentUnsaved)
+            if (Project?.InvalidFrom is not null || _documentUnsaved || HasBookmarkChanges)
                 return true;
 
             if (_game?.IsLive != true)

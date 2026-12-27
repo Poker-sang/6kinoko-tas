@@ -725,7 +725,8 @@ internal static class Program
                   markList.Items.OfType<FrameBookmark>().All(mark => mark.Name != layoutMark && mark.Name != insertedMark),
                 "deleting a frame drops the undone insertion and removes the deleted bookmarks");
             window.Project.Undo();
-            Check(LayoutMarksAt(5) == 2, "undo deletion recovers both bookmarks at original frame");
+            Check(LayoutMarksAt(5) == 2 && window.HasUnsavedChanges,
+                "undo deletion recovers both unsaved bookmarks at their original frame");
             window.GetVisualDescendants().OfType<Expander>().Single().IsExpanded = true;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
@@ -1273,8 +1274,12 @@ internal static class Program
                   !cleanWindow.FindControl<Control>("SaveRecordingButton")!.IsEnabled &&
                   cleanWindow.FindControl<Control>("SaveButton")!.IsEnabled && hold.IsEnabled && release.IsEnabled,
                 "frames added to an empty source can be edited and exported as a draft only");
+            cleanWindow.AddBookmarkAt(0, "临时帧");
             cleanWindow.Project!.Undo();
             Check(!hold.IsEnabled && !release.IsEnabled, "undoing the first insertion disables range editing");
+            Check(!cleanWindow.HasUnsavedChanges && cleanWindow.Project.CanRedo &&
+                  cleanWindow.FindControl<ListBox>("BookmarkList")!.ItemCount == 0,
+                "undoing an insertion with a temporary bookmark returns the draft to its clean state");
             cleanWindow.Close();
             cleanWindow.InsertEmptyFrames(0, 1);
             Dispatcher.UIThread.RunJobs();

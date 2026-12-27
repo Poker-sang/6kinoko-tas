@@ -102,6 +102,7 @@ public partial class MainWindow
             foreach (var mark in bookmarks)
                 _bookmarks.Add(mark);
 
+            RememberSavedBookmarks(bookmarks);
             Timeline.LiveMasks = null;
             Timeline.FirstFrame = 0;
             Timeline.SelectedFrame = 0;
@@ -287,20 +288,20 @@ public partial class MainWindow
 
         var replay = _game is not null ? await _game.CaptureRecordingAsync() : Project!.Source;
         var bookmarks = _bookmarks.Where(m => m.Frame < replay.Count);
+        RecordingPackage package;
         if (_game is null && Project?.EmbeddedRecording is { } embedded)
-        {
-            var package = embedded with { Bookmarks = [.. bookmarks] };
-            AtomicFile.Write(output, package.WriteTo);
-        }
+            package = embedded with { Bookmarks = [.. bookmarks] };
         else
         {
             var initial = await InitialDirectory();
             if (initial is null)
                 return;
 
-            RecordingPackage.Save(output, replay, initial, bookmarks, _game?.InitialSnapshot);
+            package = RecordingPackage.Capture(replay, initial, bookmarks, _game?.InitialSnapshot);
         }
 
+        AtomicFile.Write(output, package.WriteTo);
+        RememberSavedBookmarks(package.Bookmarks);
         RecordingSavePath = output;
         _documentUnsaved = false;
         _saveRevision++;

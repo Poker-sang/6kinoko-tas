@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using KinokoTAS.Core;
@@ -43,6 +44,11 @@ public partial class MainWindow
             return;
 
         var marks = _bookmarkLayouts.Apply(Project, _bookmarks, change);
+        // Layout history sorts by frame. Restore the saved row order when undo brings back the same marks.
+        if (!Project.HasLayoutChanges && !_documentUnsaved && marks.Length == _savedBookmarks.Length &&
+            marks.SequenceEqual(_savedBookmarks.OrderBy(mark => mark.Frame)))
+            marks = _savedBookmarks;
+
         _bookmarks.Clear();
         foreach (var mark in marks)
             _bookmarks.Add(mark);

@@ -256,6 +256,7 @@ public partial class MainWindow
             _openedPath = null;
             RecordingSavePath = null;
             _savedLive = null;
+            RememberSavedBookmarks([]);
             _bookmarks.Clear();
             StartLiveTimeline(session);
         }
