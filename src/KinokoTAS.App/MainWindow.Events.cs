@@ -126,10 +126,10 @@ public partial class MainWindow
                 await Operate(RestoreOverwriteAsync);
                 break;
             case Key.Z:
-                Project?.Undo();
+                UndoClick(sender, e);
                 break;
             case Key.Y:
-                Project?.Redo();
+                RedoClick(sender, e);
                 break;
         }
     }

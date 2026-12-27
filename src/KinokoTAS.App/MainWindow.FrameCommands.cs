@@ -59,18 +59,12 @@ public partial class MainWindow
 
     private void EditRange(bool down)
     {
-        if (Project is null || _busy || _gameCommand)
+        if (PrepareFrameEdit() is not { } project)
             return;
-
-        if (_game?.IsLive == true)
-        {
-            StatusLabel.Text = "先关闭“录制”开关，再修改已录制的输入。";
-            return;
-        }
 
         try
         {
-            Project.SetRange((int) (RangeStart.Value ?? 0), (int) (RangeEnd.Value ?? 0), ActionPicker.SelectedIndex,
+            project.SetRange((int) (RangeStart.Value ?? 0), (int) (RangeEnd.Value ?? 0), ActionPicker.SelectedIndex,
                 down);
             StatusLabel.Text = "区间已更新；点击“应用修改”重新模拟。";
         }
@@ -80,17 +74,9 @@ public partial class MainWindow
         }
     }
 
-    private void UndoClick(object? s, RoutedEventArgs e)
-    {
-        if (!_busy && !_gameCommand)
-            Project?.Undo();
-    }
+    private void UndoClick(object? s, RoutedEventArgs e) => PrepareFrameEdit()?.Undo();
 
-    private void RedoClick(object? s, RoutedEventArgs e)
-    {
-        if (!_busy && !_gameCommand)
-            Project?.Redo();
-    }
+    private void RedoClick(object? s, RoutedEventArgs e) => PrepareFrameEdit()?.Redo();
 
     private void HoldClick(object? s, RoutedEventArgs e) => EditRange(true);
 

@@ -486,10 +486,10 @@ internal static class Program
                 new Point(TimelineControl.FrameWidth + frame * TimelineControl.CellWidth + 5,
                     TimelineControl.HeaderHeight + action * TimelineControl.RowHeight + 5), window)!.Value;
 
-            void PressUndo()
+            static void PressCtrl(MainWindow target, Key key, PhysicalKey physical)
             {
-                window.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
-                window.KeyRelease(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, null);
+                target.KeyPress(key, RawInputModifiers.Control, physical, null);
+                target.KeyRelease(key, RawInputModifiers.Control, physical, null);
             }
 
             var point = CellPoint(0, 4);
@@ -499,17 +499,32 @@ internal static class Program
             Check(window.Project!.IsEdited(0, 4) && !window.Project.Down(0, 4), "timeline click edits selected action");
             var paintStart = CellPoint(2, 5);
             var paintEnd = CellPoint(6, 5);
+
+            void StartStroke()
+            {
+                window.MouseDown(paintStart, MouseButton.Left);
+                window.MouseMove(paintEnd, RawInputModifiers.LeftMouseButton);
+            }
+
             _ = window.FindControl<TextBox>("BookmarkName")!.Focus();
-            window.MouseDown(paintStart, MouseButton.Left);
-            window.MouseMove(paintEnd, RawInputModifiers.LeftMouseButton);
+            StartStroke();
             window.MouseUp(paintEnd, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
             Check(window.Project.Down(2, 5) && window.Project.Down(6, 5), "pointer drag paints every crossed frame");
-            PressUndo();
+            PressCtrl(window, Key.Z, PhysicalKey.Z);
             Check(!window.Project.Down(2, 5) && !window.Project.Down(6, 5) && window.Project.EditCount == 1,
                 "timeline drag takes focus from the text field and Ctrl+Z reverses the whole stroke");
-            window.MouseDown(paintStart, MouseButton.Left);
-            window.MouseMove(paintEnd, RawInputModifiers.LeftMouseButton);
+            StartStroke();
+            PressCtrl(window, Key.Z, PhysicalKey.Z);
+            window.MouseMove(point, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(point, MouseButton.Left);
+            Check(window.Project.CanRedo && window.Project.EditCount == 1,
+                "Ctrl+Z during a drag ends the stroke and ignores further movement before release");
+            PressCtrl(window, Key.Y, PhysicalKey.Y);
+            Check(window.Project.EditCount == 6 && window.Project.Down(2, 5) && window.Project.Down(6, 5),
+                "Ctrl+Y restores only the stroke before the shortcut");
+            window.Project.Undo();
+            StartStroke();
             WaitForUi(window.PauseOnDeactivateAsync());
             window.MouseMove(point, RawInputModifiers.None);
             Check(window.Project.CanUndo && !window.Project.Down(1, 5) && window.Project.Down(6, 5),
@@ -900,10 +915,10 @@ internal static class Program
             var beforeCoverBookmarks = File.ReadAllBytes(beforeCoverCache);
             window.Project.SetRange(0, 0, 4, false);
             window.FindControl<TextBox>("BookmarkName")!.Focus();
-            PressUndo();
+            PressCtrl(window, Key.Z, PhysicalKey.Z);
             Check(window.Project.CanUndo, "text field undo stays local to the text field");
             previewPanel.Focus();
-            PressUndo();
+            PressCtrl(window, Key.Z, PhysicalKey.Z);
             Check(!window.HasUnsavedChanges && !window.Title!.Contains(" *") && window.Project.CanRedo,
                 "Ctrl+Z in preview clears the title star when undo returns to the saved input");
             var coveredFrame = timeline.Playhead;
@@ -1194,8 +1209,7 @@ internal static class Program
                 "confirming the same bookmark name leaves the document clean and cache untouched");
             cleanWindow.AddBookmarkAt(0, "预览焦点保存");
             cleanWindow.FindControl<Border>("GamePanel")!.Focus();
-            cleanWindow.KeyPress(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);
-            cleanWindow.KeyRelease(Key.S, RawInputModifiers.Control, PhysicalKey.S, null);
+            PressCtrl(cleanWindow, Key.S, PhysicalKey.S);
             Check(!cleanWindow.HasUnsavedChanges &&
                   RecordingPackage.Load(savePath).Bookmarks.Any(mark => mark.Name == "预览焦点保存"),
                 "Ctrl+S from the preview saves the current recording");

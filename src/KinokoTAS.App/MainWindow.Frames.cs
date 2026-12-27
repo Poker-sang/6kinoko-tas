@@ -69,19 +69,20 @@ public partial class MainWindow
         }
     }
 
-    private bool CanEditFrames()
+    private TasProject? PrepareFrameEdit()
     {
         if (Project is null || _busy || _gameCommand)
-            return false;
+            return null;
 
         if (_game?.IsLive == true)
         {
             StatusLabel.Text = "先关闭录制开关，再编辑帧。";
-            return false;
+            return null;
         }
 
+        // A keyboard command can arrive while the pointer still owns an unfinished stroke.
         Timeline.FinishPainting();
-        return true;
+        return Project;
     }
 
     private void RequireAppliedLayout()
@@ -92,10 +93,10 @@ public partial class MainWindow
 
     public void InsertEmptyFrames(int before, int count)
     {
-        if (!CanEditFrames())
+        if (PrepareFrameEdit() is not { } project)
             return;
 
-        Project!.InsertFrames(before, count);
+        project.InsertFrames(before, count);
         FollowLatest.IsChecked = false;
         SelectFrame(before);
         StatusLabel.Text = $"已插入 {count} 帧空白输入；应用修改后生效。";
@@ -103,10 +104,10 @@ public partial class MainWindow
 
     public void DeleteFrameRange(int first, int last)
     {
-        if (!CanEditFrames())
+        if (PrepareFrameEdit() is not { } project)
             return;
 
-        Project!.DeleteFrames(first, checked(last - first + 1));
+        project.DeleteFrames(first, checked(last - first + 1));
         FollowLatest.IsChecked = false;
         SelectFrame(first);
         StatusLabel.Text = "已删除选定帧；应用修改后生效，Ctrl+Z 可撤销。";
