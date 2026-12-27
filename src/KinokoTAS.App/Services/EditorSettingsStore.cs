@@ -70,23 +70,27 @@ internal sealed class EditorSettingsStore
     private static void Migrate(string legacy, string current)
     {
         // The presence of the current directory marks migration complete, including after a restart.
-        var staging = current + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        Directory.CreateDirectory(staging);
+        var staging = Directory.CreateDirectory($"{current}.{Guid.NewGuid():N}.tmp");
         try
         {
             foreach (var file in Directory.EnumerateFiles(legacy, "*", SearchOption.AllDirectories))
             {
-                var destination = Path.Combine(staging, Path.GetRelativePath(legacy, file));
+                var destination = Path.Combine(staging.FullName, Path.GetRelativePath(legacy, file));
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 File.Copy(file, destination);
             }
 
-            Directory.Move(staging, current);
+            Directory.Move(staging.FullName, current);
         }
-        finally
+        catch
         {
-            if (Directory.Exists(staging))
-                Directory.Delete(staging, recursive: true);
+            // File.Copy preserves read-only attributes, which prevent deleting the abandoned copy on Windows.
+            foreach (var file in staging.EnumerateFiles("*", SearchOption.AllDirectories))
+                if (file.IsReadOnly)
+                    file.IsReadOnly = false;
+
+            staging.Delete(recursive: true);
+            throw;
         }
     }
 }

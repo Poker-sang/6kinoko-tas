@@ -401,11 +401,15 @@ internal static class Program
                 RecordingLibrary.SaveBookmarks(cache, marks);
                 var settings = $$"""{"GameExe":"{{System.Text.Json.JsonEncodedText.Encode(fakeExe)}}","Embedded":true}""";
                 File.WriteAllText(Path.Combine(legacy, "settings.json"), settings);
+                var other = Path.Combine(legacy, "other.txt");
+                File.WriteAllText(other, "preserve");
+                File.SetAttributes(other, FileAttributes.ReadOnly);
                 using (File.Open(cache, FileMode.Open, FileAccess.Read, FileShare.None))
                 {
                     var interrupted = new MainWindow(profile, output);
                     interrupted.Show();
-                    Check(!Directory.Exists(current), "interrupted migration leaves no partial profile");
+                    Check(Directory.GetDirectories(profile).SequenceEqual([legacy]) && new FileInfo(other).IsReadOnly,
+                        "interrupted migration leaves only the unchanged legacy profile");
                     interrupted.Close();
                     Dispatcher.UIThread.RunJobs();
                 }
@@ -414,7 +418,8 @@ internal static class Program
                 retry.Show();
                 WaitForUi(retry.OpenPathAsync(replayPath));
                 Check(retry.FindControl<ListBox>("BookmarkList")!.Items.Cast<FrameBookmark>().SequenceEqual(marks) &&
-                      File.Exists(cache), "next window migrates the original bookmark cache after a failed copy");
+                      File.Exists(cache) && File.ReadAllText(Path.Combine(current, "other.txt")) == "preserve",
+                    "next window migrates the original bookmark cache and other files after a failed copy");
                 var preferences = Path.Combine(current, "settings.json");
                 using (File.Open(preferences, FileMode.Open, FileAccess.Read, FileShare.None))
                 {
