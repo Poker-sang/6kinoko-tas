@@ -1281,6 +1281,10 @@ internal static class Program
             Check(WaitUntil(() => shortcutWindow.FindControl<TextBlock>("StatusLabel")!.Text!.Contains("退出失败")) &&
                   shortcutWindow.IsVisible && !shortcutSession.IsRunning,
                 "a failed session sidecar write keeps the stopped recording available");
+            shortcutWindow.Close();
+            ClickDialogButton(shortcutWindow, "PART_CloseButton");
+            Check(WaitUntil(() => shortcutWindow.Content is Control { IsEnabled: true }) && shortcutWindow.IsVisible,
+                "declining to skip a persistently blocked sidecar leaves the window available for retry");
             Directory.Move(shortcutSidecar, shortcutSidecar + ".blocked");
             shortcutWindow.Close();
             Check(WaitUntil(() => !shortcutWindow.IsVisible) &&

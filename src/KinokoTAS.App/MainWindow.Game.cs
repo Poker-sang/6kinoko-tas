@@ -308,7 +308,8 @@ public partial class MainWindow
 
         var branch = old.CurrentRecordingPath;
         // A stopped branch may be incomplete. Retry only when its recording was finished but its sidecar failed.
-        var skipStopped = decision is not null && !old.IsRunning && branch != _pendingBookmarkBranch;
+        var retryBookmarks = branch == _pendingBookmarkBranch;
+        var skipStopped = decision is not null && !old.IsRunning && !retryBookmarks;
         var savedReplay = skipStopped ? null : await old.FinishRecordingAsync();
         // The external window can still step between the last snapshot and the stop command.
         if (decision is LeaveDecision.Saved && old.IsLive &&
@@ -325,11 +326,25 @@ public partial class MainWindow
         if (Project?.HasLayoutChanges != true)
         {
             var retained = _bookmarks.Where(m => m.Frame < savedReplay.Count).ToArray();
-            _pendingBookmarkBranch = branch;
-            RecordingLibrary.SaveBookmarks(branch + ".bookmarks.json", retained);
-            _pendingBookmarkBranch = null;
             if (!_settings.IsReadOnly)
-                TrySaveBookmarkCache(BookmarkCache(savedReplay), retained, "书签已保存在会话录制旁。");
+                TrySaveBookmarkCache(BookmarkCache(savedReplay), retained, "可从会话录制旁的书签文件恢复。");
+
+            _pendingBookmarkBranch = branch;
+            var sidecar = branch + ".bookmarks.json";
+            try
+            {
+                RecordingLibrary.SaveBookmarks(sidecar, retained);
+            }
+            catch (Exception ex) when (retryBookmarks && decision is not null &&
+                                       ex is IOException or UnauthorizedAccessException)
+            {
+                if (!await _dialogs.ConfirmAsync("无法更新会话书签",
+                        $"录制已保留，但仍无法写入书签文件：{sidecar}\n{ex.Message}\n要跳过本次书签写入吗？",
+                        "跳过并继续", "返回"))
+                    throw;
+            }
+
+            _pendingBookmarkBranch = null;
         }
 
         EngineLabel.Text = "录制已保存";
