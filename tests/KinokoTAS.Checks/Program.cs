@@ -420,16 +420,31 @@ internal static class Program
                 Check(retry.FindControl<ListBox>("BookmarkList")!.Items.Cast<FrameBookmark>().SequenceEqual(marks) &&
                       File.Exists(cache) && File.ReadAllText(Path.Combine(current, "other.txt")) == "preserve",
                     "next window migrates the original bookmark cache and other files after a failed copy");
-                var preferences = Path.Combine(current, "settings.json");
-                using (File.Open(preferences, FileMode.Open, FileAccess.Read, FileShare.None))
+
+                void CancelPlayback()
                 {
                     var restart = retry.RestartGameAsync();
                     ClickDialogButton(retry, "PART_CloseButton");
                     WaitForUi(restart);
                 }
 
-                Check(File.ReadAllText(preferences) == settings && retry.CurrentGameProcessId == 0,
+                var preferences = Path.Combine(current, "settings.json");
+                retry.FindControl<CommandBarToggleButton>("EmbeddedOption")!.IsChecked = false;
+                using (File.Open(preferences, FileMode.Open, FileAccess.Read, FileShare.None))
+                    CancelPlayback();
+
+                Check(File.ReadAllText(preferences) == settings && retry.CurrentGameProcessId == 0 &&
+                      retry.FindControl<TextBlock>("StatusLabel")!.Text!.Contains("无法保存设置"),
                     "locked preferences preserve settings and still allow cancelling playback confirmation");
+                CancelPlayback();
+                using (var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(preferences)))
+                    Check(!saved.RootElement.GetProperty("Embedded").GetBoolean(),
+                        "changed preferences are retried once the file is unlocked");
+
+                File.WriteAllText(preferences, settings);
+                CancelPlayback();
+                Check(File.ReadAllText(preferences) == settings,
+                    "playback without local changes preserves preferences saved by another window");
                 retry.Close();
                 Dispatcher.UIThread.RunJobs();
             }

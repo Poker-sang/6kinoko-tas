@@ -7,6 +7,8 @@ namespace KinokoTAS.App.Services;
 
 internal sealed class EditorSettingsStore
 {
+    private EditorSettings? _lastSettings;
+
     public string DirectoryPath { get; }
 
     public bool IsReadOnly { get; }
@@ -39,9 +41,10 @@ internal sealed class EditorSettingsStore
     {
         try
         {
-            return File.Exists(SettingsPath)
+            _lastSettings = File.Exists(SettingsPath)
                 ? JsonSerializer.Deserialize(File.ReadAllText(SettingsPath), SettingsJsonContext.Default.EditorSettings)
                 : null;
+            return _lastSettings;
         }
         catch
         {
@@ -54,11 +57,16 @@ internal sealed class EditorSettingsStore
         if (IsReadOnly)
             return false;
 
+        // Starting playback in an unchanged window must not overwrite another window's preferences.
+        if (settings == _lastSettings && File.Exists(SettingsPath))
+            return true;
+
         try
         {
             Directory.CreateDirectory(DirectoryPath);
             AtomicFile.Write(SettingsPath,
                 stream => JsonSerializer.Serialize(stream, settings, SettingsJsonContext.Default.EditorSettings));
+            _lastSettings = settings;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
