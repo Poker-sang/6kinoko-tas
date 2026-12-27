@@ -342,6 +342,8 @@ public partial class MainWindow
                         $"录制已保留，但仍无法写入书签文件：{sidecar}\n{ex.Message}\n要跳过本次书签写入吗？",
                         "跳过并继续", "返回"))
                     throw;
+
+                StatusLabel.Text = "已跳过会话书签文件写入，录制文件已保留。";
             }
 
             _pendingBookmarkBranch = null;
