@@ -1203,11 +1203,19 @@ internal static class Program
             if (switchingTimeline.ContextMenu is not { IsOpen: true } frameMenu)
                 throw new Exception("timeline bookmark menu did not open");
 
+            File.Move(staleCache, staleCache + ".before-switch");
+            Directory.CreateDirectory(staleCache);
             WaitForUi(cleanWindow.OpenPathAsync(packed));
+            Directory.Move(staleCache, staleCache + ".switch-blocked");
+            File.Move(staleCache + ".before-switch", staleCache);
             Check(!switching.IsRunning && cleanWindow.RecordingSavePath == packed &&
                   cleanWindow.FindControl<Image>("GameImage")!.Source is null &&
                   switchingTimeline.Playhead == -1 && !frameMenu.IsOpen && switchingTimeline.ContextMenu is null,
                 "opening another document clears the previous preview, playhead and frame menu");
+            Check(cleanWindow.FindControl<TextBlock>("StatusLabel")!.Text!.Contains("缓存") &&
+                  RecordingLibrary.LoadRequiredBookmarks(switching.CurrentRecordingPath + ".bookmarks.json",
+                      savedPackage.Replay.Count).SequenceEqual(RecordingPackage.Load(savePath).Bookmarks),
+                "a blocked cache reports the warning and preserves the completed session's bookmark sidecar");
             WaitForUi(cleanWindow.OpenPathAsync(emptyPath));
             Check(!cleanWindow.HasUnsavedChanges && cleanWindow.RecordingSavePath is null &&
                   !cleanWindow.FindControl<Control>("OpenSavedButton")!.IsEnabled &&
@@ -1265,8 +1273,20 @@ internal static class Program
                 "game F8 seals recording and returns to playback with recovery retained");
             Check(File.ReadAllBytes(replayPath).SequenceEqual(data),
                 "game shortcut takeover leaves original recording unchanged");
-            WaitForUi(shortcutWindow.StopGameSessionAsync());
-            shortcutWindow.Hide();
+            shortcutWindow.AddBookmarkAt(0, "retry");
+            WaitForUi(shortcutWindow.SaveRecordingToAsync(Path.Combine(output, "shortcut.krec")));
+            var shortcutSidecar = shortcutSession.CurrentRecordingPath + ".bookmarks.json";
+            Directory.CreateDirectory(shortcutSidecar);
+            shortcutWindow.Close();
+            Check(WaitUntil(() => shortcutWindow.FindControl<TextBlock>("StatusLabel")!.Text!.Contains("退出失败")) &&
+                  shortcutWindow.IsVisible && !shortcutSession.IsRunning,
+                "a failed session sidecar write keeps the stopped recording available");
+            Directory.Move(shortcutSidecar, shortcutSidecar + ".blocked");
+            shortcutWindow.Close();
+            Check(WaitUntil(() => !shortcutWindow.IsVisible) &&
+                  RecordingLibrary.LoadRequiredBookmarks(shortcutSidecar, shortcutWindow.Project!.FrameCount)
+                      .Any(mark => mark is { Frame: 0, Name: "retry" }),
+                "closing again retries the sidecar after the engine has already stopped");
             var saveFailureWindow = CreateWindow();
             saveFailureWindow.Show();
             WaitForUi(saveFailureWindow.OpenPathAsync(movedDraft));

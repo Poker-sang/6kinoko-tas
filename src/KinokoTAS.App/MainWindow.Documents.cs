@@ -81,6 +81,7 @@ public partial class MainWindow
             StatusLabel.Text = "正在校验并读取录制…";
             path = Path.GetFullPath(path);
             var (loaded, cache, bookmarks) = await Task.Run(() => LoadDocument(path));
+            StatusLabel.Text = $"已读取 {loaded.FrameCount:N0} 帧 · 黄色标记表示待应用编辑 · Ctrl+S 保存 .krec";
             await StopGameSessionAsync(decision);
 
             _bookmarkLayouts.Clear();
@@ -108,7 +109,6 @@ public partial class MainWindow
             UpdateFrameBounds();
             FrameScroll.ViewportSize = 20;
             RangeStart.Value = RangeEnd.Value = JumpFrame.Value = 0;
-            StatusLabel.Text = $"已打开 {Project.FrameCount:N0} 帧 · 黄色标记表示待应用编辑 · Ctrl+S 保存 .krec";
             Refresh();
         }
         catch (Exception ex)

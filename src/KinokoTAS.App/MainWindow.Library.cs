@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -118,17 +119,19 @@ public partial class MainWindow
         _documentUnsaved = true;
         RefreshEditWorkflow();
         StatusLabel.Text = status;
-        if (_bookmarkFile is null || Project?.HasLayoutChanges == true)
-            return;
+        if (_bookmarkFile is not null && Project?.HasLayoutChanges != true)
+            TrySaveBookmarkCache(_bookmarkFile, _bookmarks, "改动仍在当前文档中，请用 Ctrl+S 保存录制。");
+    }
 
-        // The document has already changed. A cache failure must not interrupt saving the recording.
+    private void TrySaveBookmarkCache(string path, IEnumerable<FrameBookmark> bookmarks, string fallback)
+    {
         try
         {
-            RecordingLibrary.SaveBookmarks(_bookmarkFile, _bookmarks);
+            RecordingLibrary.SaveBookmarks(path, bookmarks);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            StatusLabel.Text = "书签缓存写入失败，改动仍在当前文档中，请用 Ctrl+S 保存录制。" + ex.Message;
+            StatusLabel.Text = "书签缓存写入失败，" + fallback + ex.Message;
         }
     }
 

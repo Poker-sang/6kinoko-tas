@@ -22,6 +22,7 @@ public partial class MainWindow
     private int _orderedProcess;
     private string? _gameExe;
     private string? _operationError;
+    private string? _pendingBookmarkBranch;
 
     private void SaveSettings()
     {
@@ -306,7 +307,9 @@ public partial class MainWindow
             return;
 
         var branch = old.CurrentRecordingPath;
-        var savedReplay = decision is not null && !old.IsRunning ? null : await old.FinishRecordingAsync();
+        // A stopped branch may be incomplete. Retry only when its recording was finished but its sidecar failed.
+        var skipStopped = decision is not null && !old.IsRunning && branch != _pendingBookmarkBranch;
+        var savedReplay = skipStopped ? null : await old.FinishRecordingAsync();
         // The external window can still step between the last snapshot and the stop command.
         if (decision is LeaveDecision.Saved && old.IsLive &&
             _savedLive?.Hash != (savedReplay?.Sha256 ?? FileGameSession.HashFile(branch)))
@@ -322,10 +325,11 @@ public partial class MainWindow
         if (Project?.HasLayoutChanges != true)
         {
             var retained = _bookmarks.Where(m => m.Frame < savedReplay.Count).ToArray();
-            if (!_settings.IsReadOnly)
-                RecordingLibrary.SaveBookmarks(BookmarkCache(savedReplay), retained);
-
+            _pendingBookmarkBranch = branch;
             RecordingLibrary.SaveBookmarks(branch + ".bookmarks.json", retained);
+            _pendingBookmarkBranch = null;
+            if (!_settings.IsReadOnly)
+                TrySaveBookmarkCache(BookmarkCache(savedReplay), retained, "书签已保存在会话录制旁。");
         }
 
         EngineLabel.Text = "录制已保存";
