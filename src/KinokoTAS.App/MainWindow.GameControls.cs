@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using KinokoTAS.Core;
 
 namespace KinokoTAS.App;
 
@@ -63,7 +64,7 @@ public partial class MainWindow
         if (_game is not null)
         {
             var mask = CurrentMask();
-            await _game.StepAsync([.. Enumerable.Range(0, 19).Select(i => (mask & (1u << i)) != 0)],
+            await _game.StepAsync([.. Enumerable.Range(0, Replay.ActionCount).Select(i => (mask & (1u << i)) != 0)],
                 CancellationToken.None);
         }
     });

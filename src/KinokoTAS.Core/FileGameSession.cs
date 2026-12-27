@@ -65,6 +65,8 @@ public sealed class FileGameSession : IGameSession
     private Process? _process;
     private string _bridge = "";
     private long _sequence, _inputSequence, _lastCompleted;
+    private (uint Mask, long WrittenAt)? _lastInput;
+    private uint? _stepInput;
     private readonly Queue<long> _recordingToggleRequests = [];
 
     public bool IsRunning => _process is not null && !_process.HasExited;
@@ -358,6 +360,7 @@ public sealed class FileGameSession : IGameSession
         var previous = (_bridge, BranchPath, _lastCompleted, IsLive);
         _process = Process.Start(start) ?? throw new IOException("游戏进程启动失败。");
         _bridge = bridge;
+        _lastInput = null;
         BranchPath = branch;
         _sequence = 0;
         IsLive = PlaybackSource is null;
@@ -540,7 +543,12 @@ public sealed class FileGameSession : IGameSession
 
     public void Input(uint mask)
     {
-        if (_process is null || _process.HasExited)
+        // An explicit release on focus loss also overrides an in-flight step.
+        if (_stepInput.HasValue)
+            _stepInput = mask;
+
+        _lastInput = null;
+        if (!IsRunning)
             return;
 
         Mailbox(Path.Combine(_bridge, "input.txt"), s =>
@@ -548,6 +556,17 @@ public sealed class FileGameSession : IGameSession
             using var w = new StreamWriter(s, leaveOpen: true);
             w.Write($"{++_inputSequence} {mask}\n");
         });
+        _lastInput = (mask, Environment.TickCount64);
+    }
+
+    public void RefreshInput(uint mask)
+    {
+        // Keep the selected actions until the step is acknowledged. The engine expires input after one second.
+        mask = _stepInput ?? mask;
+        if (_lastInput is { } last && last.Mask == mask && Environment.TickCount64 - last.WrittenAt < 250)
+            return;
+
+        Input(mask);
     }
 
     private void RequireRunning()
@@ -574,6 +593,9 @@ public sealed class FileGameSession : IGameSession
                 return state;
 
             RequireRunning();
+            if (_stepInput is { } mask)
+                RefreshInput(mask);
+
             await Task.Delay(10, ct);
         }
 
@@ -624,20 +646,31 @@ public sealed class FileGameSession : IGameSession
         if (actions.Count != Replay.ActionCount)
             throw new ArgumentException($"{Replay.ActionCount} actions required");
 
+        if (_stepInput.HasValue)
+            throw new InvalidOperationException("请等待上一帧完成。");
+
         uint mask = 0;
         for (var i = 0; i < Replay.ActionCount; i++)
             if (actions[i])
                 mask |= 1u << i;
 
-        Input(mask);
-        var paused = await PauseAsync(ct);
-        RequireFrameCapacity(paused.Frame);
-        if (!IsLive && paused.Frame >= PlaybackFrames)
-            throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
+        _stepInput = mask;
+        try
+        {
+            Input(mask);
+            var paused = await PauseAsync(ct);
+            RequireFrameCapacity(paused.Frame);
+            if (!IsLive && paused.Frame >= PlaybackFrames)
+                throw new InvalidOperationException("录制已到末尾，请接管或重新定位。");
 
-        var target = paused.Frame + 1;
-        return State(await SendAsync("target", target,
-            state => state.Completed >= target && state.Paused, ct), _identity);
+            var target = paused.Frame + 1;
+            return State(await SendAsync("target", target,
+                state => state.Completed >= target && state.Paused, ct), _identity);
+        }
+        finally
+        {
+            _stepInput = null;
+        }
     }
 
     private async Task EngineSpeedAsync(double speed, CancellationToken ct)

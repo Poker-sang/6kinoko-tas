@@ -62,14 +62,18 @@ public partial class MainWindow
     private void ReleaseGameInput()
     {
         _input.Clear();
-        _ = TrySendGameInput(0);
+        _ = TrySendGameInput(release: true);
     }
 
-    private bool TrySendGameInput(uint mask)
+    private bool TrySendGameInput(bool release = false)
     {
         try
         {
-            _game?.Input(mask);
+            if (release)
+                _game?.Input(0);
+            else
+                _game?.RefreshInput(CurrentMask());
+
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -1107,7 +1107,7 @@ internal static class Program
                 "recording resumes after bookmark without changing recording mode");
             WaitForUi(externalSession.PauseAsync(CancellationToken.None));
             var marked = (FrameBookmark) window.FindControl<ListBox>("BookmarkList")!.SelectedItem!;
-            WaitForUi(externalSession.StepAsync(new bool[19], CancellationToken.None));
+            WaitForUi(externalSession.StepAsync(new bool[Replay.ActionCount], CancellationToken.None));
             WaitForUi(window.ReturnSelectedBookmarkAsync());
             Check(window.FindControl<NumericUpDown>("JumpFrame")!.Value == marked.Frame,
                 "live bookmark return saves then reopens at selected frame");
@@ -1117,7 +1117,7 @@ internal static class Program
             Check(window.FindControl<TimelineControl>("Timeline")!.Playhead == marked.Frame,
                 "playhead follows seek independently of selection");
             WaitForUi(externalSession.TakeoverAsync());
-            WaitForUi(externalSession.StepAsync(new bool[19], CancellationToken.None));
+            WaitForUi(externalSession.StepAsync(new bool[Replay.ActionCount], CancellationToken.None));
             window.RefreshGameView();
             Check(window.FindControl<TimelineControl>("Timeline")!.FrameCount == marked.Frame + 2,
                 "live timeline replaces old tail with new completed frames");
@@ -1816,12 +1816,27 @@ internal static class Program
             Check(File.ReadAllText(inputPath) == previousInput, "a cancelled step leaves the input mailbox unchanged");
         }
 
+        // Simulate a key-up refresh between the pause acknowledgement and the target frame.
+        var refreshedStep = false;
+        void RefreshDuringStep(SessionState state)
+        {
+            if (state.Paused && state.Completed == captured.Count)
+            {
+                session.RefreshInput(0);
+                refreshedStep = true;
+            }
+        }
+
+        session.Progress += RefreshDuringStep;
         await session.StepAsync(actions, CancellationToken.None);
-        Check(session.ReadState()?.Completed == 4, "single frame acknowledgment");
+        session.Progress -= RefreshDuringStep;
+        session.RefreshInput(0);
+        Check(refreshedStep && session.ReadState()?.Completed == 4, "single frame acknowledgment during input refresh");
         var continued = await session.CaptureRecordingAsync();
         Check(continued.Count == 4 && session.GameProcessId == liveProcess && continued.Held(2, 4) == 3 &&
-              continued.Released(3, 4) && continued.Held(3, 5) == 1,
-            "repeated snapshot preserves the playback prefix and the first live input after takeover");
+              continued.Released(3, 4) && continued.Held(3, 5) == 1 &&
+              File.ReadAllText(inputPath).TrimEnd().EndsWith(" 0", StringComparison.Ordinal),
+            "snapshot preserves the playback prefix and step input while the next refresh releases the key");
         File.WriteAllText(Path.Combine(bridge, "command.txt"), "999 stop 0\n");
         var exitDeadline = Environment.TickCount64 + 10_000;
         while (session.IsRunning && Environment.TickCount64 < exitDeadline)

@@ -50,7 +50,7 @@ public partial class MainWindow
                     _orderedGameWindow = handle;
             }
 
-            var inputSent = TrySendGameInput(CurrentMask());
+            var inputSent = TrySendGameInput();
             var state = _game.ReadState();
             if (state is not null)
                 _playbackState = state;
